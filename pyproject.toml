@@ -1,0 +1,104 @@
+[project]
+name = "aplos-sdk"
+version = "0.1.0.dev0"
+description = "Unofficial, typed Python client for the Aplos Open API."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Derek Payton", email = "derek.payton@gmail.com" }]
+requires-python = ">=3.11"
+keywords = ["aplos", "api", "client", "accounting", "nonprofit", "fund-accounting"]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Office/Business :: Financial :: Accounting",
+    "Typing :: Typed",
+]
+dependencies = [
+    "anyio>=4",
+    "cryptography>=42",
+    "httpx>=0.27,<1",
+    "pydantic>=2.7,<3",
+]
+
+[dependency-groups]
+dev = [
+    "mypy>=1.15",
+    "pytest>=8.3",
+    "pytest-cov>=6",
+    "respx>=0.22",
+    "ruff>=0.11",
+]
+
+[build-system]
+requires = ["uv_build>=0.11,<0.12"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "aplos"
+module-root = ""
+
+[tool.ruff]
+line-length = 100
+extend-exclude = ["docs"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W",  # pycodestyle
+    "F",       # pyflakes
+    "I",       # isort
+    "N",       # pep8-naming
+    "UP",      # pyupgrade
+    "B",       # flake8-bugbear
+    "A",       # flake8-builtins
+    "C4",      # flake8-comprehensions
+    "DTZ",     # naive datetimes
+    "FBT",     # boolean positional args
+    "PT",      # pytest style
+    "PTH",     # prefer pathlib
+    "RET",     # return statements
+    "S",       # bandit
+    "SIM",     # simplify
+    "TC",      # type-checking imports
+    "RUF",     # ruff-specific
+]
+
+[tool.ruff.lint.flake8-type-checking]
+# Pydantic resolves annotations at runtime, so model field types must be importable.
+runtime-evaluated-base-classes = [
+    "pydantic.BaseModel",
+    "aplos.models._Response",
+    "aplos.models._Input",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106"]  # asserts and fake credentials are fine in tests
+
+[tool.mypy]
+strict = true
+plugins = ["pydantic.mypy"]
+files = ["aplos", "tests"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["-ra", "--strict-markers", "--strict-config", "--import-mode=importlib", "-m", "not live"]
+markers = ["live: hits the real Aplos API; opt in with `pytest -m live` (see tests/live/)"]
+filterwarnings = ["error"]
+xfail_strict = true
+
+[tool.coverage.run]
+branch = true
+source = ["aplos"]
+
+[tool.coverage.report]
+fail_under = 95
+show_missing = true
+skip_covered = true
+exclude_also = ["if TYPE_CHECKING:", "@overload", "raise NotImplementedError"]

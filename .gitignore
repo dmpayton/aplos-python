@@ -1,0 +1,19 @@
+__pycache__/
+*.py[cod]
+.venv/
+dist/
+build/
+*.egg-info/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.env
+*.pem
+*.key
+
+# Aplos help-center mirror (copyrighted; regenerate with scripts/fetch_docs.py)
+docs/aplos-api/

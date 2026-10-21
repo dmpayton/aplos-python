@@ -1,0 +1,218 @@
+# aplos-sdk
+
+An unofficial, typed Python client for the [Aplos](https://www.aplos.com) Open API, for both
+sync and async code.
+
+> **Status:** pre-alpha. Not affiliated with or endorsed by Aplos.
+
+```console
+pip install aplos-sdk
+```
+
+- Sync (`aplos.Aplos`) and async (`aplos.AsyncAplos`) clients with the same API
+- Typed Pydantic models; money is `Decimal`, never `float`
+- Handles Aplos's public-key auth for you, and caches the access token
+- Automatic pagination, retries with backoff, and a typed exception hierarchy
+
+The distribution is named `aplos-sdk` because `aplos` on PyPI is an unrelated, older project.
+It installs a package named `Aplos` (capital A), so the two only collide if both are installed
+on a case-insensitive filesystem (macOS or Windows defaults).
+
+## Quick start
+
+An Aplos administrator can create an API client ID and download its private key from the API
+settings page. The key file can be used exactly as downloaded.
+
+```python
+import aplos
+
+with aplos.Aplos(client_id="your-client-id", private_key_path="aplos.key") as client:
+    for contact in client.contacts.list(name="smith"):
+        print(contact.id, contact.firstname, contact.lastname)
+
+    fund = client.funds.get(1)
+```
+
+Credentials can also come from the environment: `APLOS_CLIENT_ID`, and either
+`APLOS_PRIVATE_KEY` (the key itself) or `APLOS_PRIVATE_KEY_PATH`.
+
+```python
+client = aplos.Aplos()  # reads the environment
+```
+
+### Async
+
+```python
+async with aplos.AsyncAplos() as client:
+    async for transaction in client.transactions.list(start_date=date(2025, 1, 1)):
+        ...
+    purpose = await client.purposes.get(1)
+```
+
+## Resources
+
+| Attribute | Operations |
+|---|---|
+| `client.accounts` | `list`, `get` |
+| `client.contacts` | `list`, `get` |
+| `client.funds` | `list`, `get` |
+| `client.tags` | `list`, `get` |
+| `client.tax_tags` | `list` |
+| `client.transactions` | `list`, `get`, `create`, `update`, `delete` |
+| `client.payables` | `list`, `get`, `create`, `update`, `delete`, `pay` |
+| `client.receivables` | `list`, `get`, `create`, `update`, `delete`, `receive` |
+| `client.contributions` | `list`, `get`, `create`, `update`, `delete` |
+| `client.individual_contributions` | `list`, `get`, `create`, `update`, `delete` |
+| `client.purposes` | `list`, `get`, `create`, `update`, `delete` |
+| `client.partners` | `verify` |
+
+Aplos documents no create, update, or delete operations for accounts, contacts, or funds.
+
+### Listing and filtering
+
+`list()` methods take keyword filters and return a lazy iterator that fetches pages as you go:
+
+```python
+import itertools
+from datetime import UTC, date, datetime
+
+recent = client.transactions.list(
+    account_number=1000,
+    start_date=date(2025, 1, 1),  # inclusive
+    end_date=date(2025, 3, 31),  # inclusive
+    updated_since=datetime(2025, 3, 1, tzinfo=UTC),  # must be timezone-aware
+    reconciled=False,
+)
+for transaction in recent:
+    print(transaction.date, transaction.amount)
+
+first_ten = list(itertools.islice(client.contacts.list(), 10))
+```
+
+Text filters match any part of the field, case-insensitively.
+
+### Creating and updating
+
+Writes take an input model, or a plain dict that is validated against it before anything is
+sent:
+
+```python
+from decimal import Decimal
+from aplos.models import AccountRef, ContactInput, FundRef, LineInput, TransactionInput
+
+transaction = client.transactions.create(
+    TransactionInput(
+        date=date(2025, 6, 1),
+        note="Grant received",
+        contact=ContactInput(companyname="Example Foundation", type="company"),
+        lines=[
+            LineInput(
+                amount=Decimal("500.00"),
+                account=AccountRef(account_number=1000),
+                fund=FundRef(id=1),
+            ),
+            LineInput(
+                amount=Decimal("-500.00"),
+                account=AccountRef(account_number=4000),
+                fund=FundRef(id=1),
+            ),
+        ],
+    )
+)
+
+client.payables.pay(42, paid_date=date(2025, 6, 15), cash_account=1000)
+```
+
+`update()` replaces the whole record, lines included, as the API does.
+
+Response models keep fields Aplos adds that this library doesn't know about yet (see
+`model.model_extra`). Input models reject unknown fields, so typos fail fast.
+
+### Multiple organizations (partners)
+
+To act on behalf of a specific Aplos account, set `account_id`, or derive a scoped client that
+shares the connection pool and access token:
+
+```python
+org = client.with_options(account_id="12345")
+org.transactions.list()
+
+client.partners.verify("12345").authorized  # True or False
+```
+
+## Errors
+
+Every exception derives from `aplos.AplosError`:
+
+```
+AplosError
+├── APIConnectionError          # no response (DNS, refused connection, ...)
+│   └── APITimeoutError
+├── APIStatusError              # error response; has .status_code, .code, .message, .response
+│   ├── AuthenticationError         # 401
+│   ├── PermissionDeniedError       # 403
+│   ├── NotFoundError               # 404
+│   ├── UnprocessableEntityError    # 422, e.g. unbalanced lines or a closed period
+│   ├── RateLimitError              # 429
+│   └── InternalServerError         # 5xx
+├── APIResponseValidationError  # success response in an unexpected shape
+└── TokenDecryptionError        # the private key doesn't match the client ID
+```
+
+`APIStatusError.code` is an `aplos.ErrorCode` for documented Aplos error codes:
+
+```python
+try:
+    client.transactions.create(transaction)
+except aplos.UnprocessableEntityError as e:
+    if e.code is aplos.ErrorCode.CLOSED_PERIOD:
+        ...
+```
+
+Invalid input raises Pydantic's `ValidationError` before any request is made.
+
+Aplos isn't consistent about missing records. Accounts, funds, and purposes answer with an empty
+success response, which this library raises as `NotFoundError`. Contacts and transactions
+answer with a server error (500, code 5000), which surfaces as `InternalServerError`, because
+it can't be told apart from a real failure.
+
+## Retries, timeouts, and tokens
+
+- Rate-limited requests (429), server errors (500, 502, 503, 504), and connection failures are
+  retried up to `max_retries` times (default 2), with exponential backoff and jitter. A
+  `Retry-After` header is respected.
+- Requests that create records or record payments (POSTs, `payables.pay`,
+  `receivables.receive`) are only retried when the server can't have processed them: after a
+  429, or a failure to connect.
+- The default timeout is 30 seconds (10 to connect). Pass `timeout=` as seconds or an
+  `httpx.Timeout`.
+- The access token is cached and refreshed shortly before it expires, timed against the
+  server's clock. If Aplos rejects a token as expired or revoked, the client gets a new one
+  and retries once. Aplos may deactivate accounts that request tokens too often, so reuse one
+  client instead of creating one per request.
+
+To configure proxies, TLS, or other transport settings, pass your own `httpx.Client` (or
+`httpx.AsyncClient`) as `http_client`. You remain responsible for closing it.
+
+Logs go to the `aplos` logger: retries at `INFO`, requests at `DEBUG`.
+
+## Development
+
+```console
+uv sync                  # create .venv with dev dependencies
+uv run pytest --cov      # tests with coverage
+uv run ruff check        # lint
+uv run ruff format       # format
+uv run mypy              # type-check (strict)
+```
+
+Tests never touch the network; HTTP is mocked with [respx](https://lundberg.github.io/respx/).
+
+Aplos documents the API only in its
+[help center](https://help.aplos.com/hc/en-us/sections/34126779266957-Aplos-Open-API).
+`uv run scripts/fetch_docs.py` downloads those articles and Aplos's example clients into
+`docs/aplos-api/` (git-ignored) for local reference.
+
+## License
+
+MIT

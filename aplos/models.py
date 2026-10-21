@@ -1,0 +1,489 @@
+"""Data models for Aplos API resources.
+
+Response models (``Transaction``, ``Contact``, ...) accept and keep fields that aren't
+documented, so the client keeps working when Aplos adds data. Input models (``...Input``
+and ``...Ref``) reject unknown fields, so typos fail fast instead of being silently dropped.
+
+Monetary amounts are :class:`~decimal.Decimal` and are sent to the API as JSON numbers.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+from decimal import Decimal
+from typing import Annotated, Literal, Self
+
+from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, model_validator
+
+__all__ = [
+    "Account",
+    "AccountCategory",
+    "AccountGroup",
+    "AccountRef",
+    "AccountSummary",
+    "Contact",
+    "ContactAddress",
+    "ContactEmail",
+    "ContactInput",
+    "ContactPhone",
+    "ContactSummary",
+    "ContactType",
+    "Contribution",
+    "ContributionInput",
+    "ContributionLine",
+    "ContributionLineInput",
+    "Fund",
+    "FundRef",
+    "FundSummary",
+    "IndividualContribution",
+    "IndividualContributionInput",
+    "Line",
+    "LineInput",
+    "Money",
+    "PartnerVerification",
+    "Payable",
+    "PayableInput",
+    "Purpose",
+    "PurposeInput",
+    "PurposeRef",
+    "PurposeSummary",
+    "Receivable",
+    "ReceivableInput",
+    "Tag",
+    "TagCategory",
+    "TagGroup",
+    "TaxTag",
+    "TaxTagCategory",
+    "Transaction",
+    "TransactionInput",
+]
+
+
+def _to_json_number(value: Decimal) -> int | float:
+    return int(value) if value == value.to_integral_value() else float(value)
+
+
+#: A monetary amount: a ``Decimal`` in Python, a JSON number on the wire. Limited to 15
+#: significant digits (about a trillion with cents), which a float represents exactly.
+Money = Annotated[
+    Decimal,
+    Field(allow_inf_nan=False, max_digits=15),
+    PlainSerializer(_to_json_number, return_type=int | float, when_used="json"),
+]
+
+ContactType = Literal["individual", "company"]
+AccountCategory = Literal["asset", "liability", "equity", "income", "expense"]
+
+
+class _Response(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+
+class _Input(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+# --- References and summaries embedded in other resources ---------------------------------
+
+
+class AccountSummary(_Response):
+    """An account as embedded in another resource."""
+
+    account_number: int
+    name: str | None = None
+
+
+class FundSummary(_Response):
+    """A fund as embedded in another resource."""
+
+    id: int
+    name: str | None = None
+
+
+class PurposeSummary(_Response):
+    """A purpose as embedded in another resource."""
+
+    id: int
+    name: str | None = None
+
+
+class ContactSummary(_Response):
+    """A contact as embedded in another resource."""
+
+    id: int
+    firstname: str | None = None
+    lastname: str | None = None
+    companyname: str | None = None
+    name: str | None = None
+    type: str | None = None
+    email: str | None = None
+    # Undocumented, but present in live responses.
+    is_accounting: bool | None = None
+    is_dm: bool | None = None
+
+
+class AccountRef(_Input):
+    """Identifies an existing account by number in a request."""
+
+    account_number: int
+
+
+class FundRef(_Input):
+    """Identifies an existing fund by ID in a request."""
+
+    id: int
+
+
+class PurposeRef(_Input):
+    """Identifies an existing purpose by ID in a request."""
+
+    id: int
+
+
+class ContactInput(_Input):
+    """A contact in a request: an existing one by ``id``, or matched or created by name."""
+
+    id: int | None = None
+    firstname: str | None = None
+    lastname: str | None = None
+    companyname: str | None = None
+    name: str | None = None
+    type: ContactType | None = None
+    email: str | None = None
+
+    @model_validator(mode="after")
+    def _require_identifier(self) -> Self:
+        if all(
+            value is None
+            for value in (self.id, self.firstname, self.lastname, self.companyname, self.name)
+        ):
+            msg = "A contact needs an id or a name (firstname, lastname, companyname, or name)."
+            raise ValueError(msg)
+        return self
+
+
+# --- Accounts, funds, and tags ------------------------------------------------------------
+
+
+class AccountGroup(_Response):
+    id: int
+    name: str | None = None
+    seq: int | None = None
+
+
+class Account(_Response):
+    """A chart-of-accounts entry. Accounts are identified by ``account_number``."""
+
+    account_number: int
+    name: str | None = None
+    category: str | None = None
+    account_group: AccountGroup | None = None
+    is_enabled: bool | None = None
+    type: str | None = None
+    activity: str | None = None
+
+
+class Fund(_Response):
+    id: int
+    name: str | None = None
+    balance_account_name: str | None = None
+    balance_account_number: int | None = None
+
+
+class Tag(_Response):
+    id: int
+    name: str | None = None
+
+
+class TagGroup(_Response):
+    id: int
+    name: str | None = None
+    tags: list[Tag] = Field(default_factory=list)
+
+
+class TagCategory(_Response):
+    """A category of accounting tags, with its groups and tags."""
+
+    id: int
+    name: str | None = None
+    type: str | None = None
+    tag_groups: list[TagGroup] = Field(default_factory=list)
+
+
+class TaxTag(_Response):
+    id: int
+    name: str | None = None
+
+
+class TaxTagCategory(_Response):
+    """A category of tax tags (e.g. 990 revenue lines), with its tags."""
+
+    id: int
+    name: str | None = None
+    type: str | None = None
+    tax_tags: list[TaxTag] = Field(default_factory=list)
+
+
+# --- Contacts and purposes ----------------------------------------------------------------
+
+
+class ContactEmail(_Response):
+    name: str | None = None
+    address: str | None = None
+    is_primary: bool | None = None
+
+
+class ContactPhone(_Response):
+    name: str | None = None
+    telnum: str | None = None
+    is_primary: bool | None = None
+
+
+class ContactAddress(_Response):
+    name: str | None = None
+    is_primary: bool | None = None
+    street1: str | None = None
+    street2: str | None = None
+    city: str | None = None
+    state: str | None = None
+    country: str | None = None
+    postal_code: str | None = None
+
+
+class Contact(_Response):
+    """A person or company. ``emails``, ``phones``, and ``addresses`` are only in ``get``."""
+
+    id: int
+    firstname: str | None = None
+    lastname: str | None = None
+    companyname: str | None = None
+    type: str | None = None
+    email: str | None = None
+    emails: list[ContactEmail] = Field(default_factory=list)
+    phones: list[ContactPhone] = Field(default_factory=list)
+    addresses: list[ContactAddress] = Field(default_factory=list)
+    created: dt.datetime | None = None
+    modified: dt.datetime | None = None
+    # Undocumented, but present in live responses.
+    is_accounting: bool | None = None
+    is_dm: bool | None = None
+
+
+class Purpose(_Response):
+    """A contribution purpose, linked to an income account and fund."""
+
+    id: int
+    name: str | None = None
+    description: str | None = None
+    is_enabled: bool | None = None
+    is_unlinked: bool | None = None
+    seq: int | None = None
+    created: dt.datetime | None = None
+    modified: dt.datetime | None = None
+    income_account: AccountSummary | None = None
+    fund: FundSummary | None = None
+
+
+class PurposeInput(_Input):
+    name: str
+    income_account: AccountRef
+    fund: FundRef
+    description: str | None = None
+    is_enabled: bool | None = None
+
+
+# --- Transactions, payables, and receivables ----------------------------------------------
+
+
+class Line(_Response):
+    """One line of a transaction, payable, or receivable."""
+
+    id: int
+    amount: Money
+    account: AccountSummary | None = None
+    fund: FundSummary | None = None
+    note: str | None = None
+
+
+class LineInput(_Input):
+    """One line of a transaction, payable, or receivable in a request."""
+
+    amount: Money
+    account: AccountRef
+    fund: FundRef
+    note: str | None = None
+
+
+class Transaction(_Response):
+    """An accounting transaction. ``lines`` are only included by ``get`` and writes."""
+
+    id: int
+    date: dt.date | None = None
+    amount: Money | None = None
+    memo: str | None = None
+    note: str | None = None
+    contact: ContactSummary | None = None
+    created: dt.datetime | None = None
+    modified: dt.datetime | None = None
+    #: Undocumented, but present in live responses: the date falls in a closed period.
+    in_closed_period: bool | None = None
+    lines: list[Line] = Field(default_factory=list)
+
+
+class TransactionInput(_Input):
+    """A transaction to create or replace. Line amounts must balance (sum to zero) per fund."""
+
+    date: dt.date
+    lines: list[LineInput] = Field(min_length=1)
+    note: str | None = None
+    memo: str | None = None
+    contact: ContactInput | None = None
+
+
+class Payable(_Response):
+    """A bill owed (accounts payable). ``lines`` are only included by ``get`` and writes."""
+
+    id: int
+    bill_date: dt.date | None = None
+    due_date: dt.date | None = None
+    reference_num: str | None = None
+    note: str | None = None
+    contact: ContactSummary | None = None
+    created: dt.datetime | None = None
+    modified: dt.datetime | None = None
+    amount: Money | None = None
+    paid: Money | None = None
+    liability_account: AccountSummary | None = None
+    lines: list[Line] = Field(default_factory=list)
+
+
+class PayableInput(_Input):
+    bill_date: dt.date
+    liability_account: AccountRef
+    lines: list[LineInput] = Field(min_length=1)
+    due_date: dt.date | None = None
+    reference_num: str | None = None
+    note: str | None = None
+    contact: ContactInput | None = None
+
+
+class Receivable(_Response):
+    """An amount owed to the organization. ``lines`` are only included by ``get`` and writes."""
+
+    id: int
+    bill_date: dt.date | None = None
+    due_date: dt.date | None = None
+    reference_num: str | None = None
+    note: str | None = None
+    contact: ContactSummary | None = None
+    created: dt.datetime | None = None
+    modified: dt.datetime | None = None
+    amount: Money | None = None
+    received: Money | None = None
+    asset_account: AccountSummary | None = None
+    lines: list[Line] = Field(default_factory=list)
+
+
+class ReceivableInput(_Input):
+    bill_date: dt.date
+    asset_account: AccountRef
+    lines: list[LineInput] = Field(min_length=1)
+    due_date: dt.date | None = None
+    reference_num: str | None = None
+    note: str | None = None
+    contact: ContactInput | None = None
+
+
+# --- Contributions ------------------------------------------------------------------------
+
+
+class ContributionLine(_Response):
+    """One donor's gift within a contribution record."""
+
+    id: int
+    contribution_id: int | None = None
+    contact: ContactSummary | None = None
+    purpose: PurposeSummary | None = None
+    note: str | None = None
+    amount: Money | None = None
+    is_ntd: bool | None = None
+    ntd_amount: Money | None = None
+    expense_amount: Money | None = None
+
+
+class ContributionLineInput(_Input):
+    contact: ContactInput
+    purpose: PurposeRef
+    amount: Money
+    note: str | None = None
+    expense_amount: Money | None = None
+    is_ntd: bool | None = None
+    ntd_amount: Money | None = None
+
+
+class Contribution(_Response):
+    """A contribution record (deposit), made of one or more donor lines."""
+
+    id: int
+    name: str | None = None
+    description: str | None = None
+    date: dt.date | None = None
+    source_url: str | None = None
+    lines: list[ContributionLine] = Field(default_factory=list)
+    created: dt.datetime | None = None
+    modified: dt.datetime | None = None
+    deposit_transaction_id: int | None = None
+    deposit_account: AccountSummary | None = None
+    expense_account: AccountSummary | None = None
+    expense_contact: ContactSummary | None = None
+    amount: Money | None = None
+    expense_amount: Money | None = None
+    ntd_amount: Money | None = None
+
+
+class ContributionInput(_Input):
+    date: dt.date
+    deposit_account: AccountRef
+    lines: list[ContributionLineInput] = Field(min_length=1)
+    name: str | None = None
+    description: str | None = None
+    source_url: str | None = None
+    expense_account: AccountRef | None = None
+    expense_contact: ContactInput | None = None
+
+
+class IndividualContribution(_Response):
+    """A single donor's contribution."""
+
+    id: int
+    contact: ContactSummary | None = None
+    date: dt.date | None = None
+    purpose: PurposeSummary | None = None
+    note: str | None = None
+    amount: Money | None = None
+    is_ntd: bool | None = None
+    ntd_amount: Money | None = None
+    expense_amount: Money | None = None
+    created: dt.datetime | None = None
+    modified: dt.datetime | None = None
+
+
+class IndividualContributionInput(_Input):
+    contact: ContactInput
+    date: dt.date
+    purpose: PurposeRef
+    amount: Money
+    note: str | None = None
+    is_ntd: bool | None = None
+    ntd_amount: Money | None = None
+    expense_amount: Money | None = None
+
+
+# --- Partners -----------------------------------------------------------------------------
+
+
+class PartnerVerification(_Response):
+    """Whether this API client is authorized to access an Aplos account."""
+
+    aplos_account_id: str
+    authorized: bool
