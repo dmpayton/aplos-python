@@ -199,7 +199,8 @@ def test_default_page_size_is_50(fake: FakeAplos, api: Api) -> None:
 
 def test_page_envelope(fake: FakeAplos) -> None:
     body = raw(fake, "GET", "funds", params={"page_size": 1, "page_num": 2}).json()
-    assert body["meta"] == {"resource_count": 1}
+    assert body["meta"]["resource_count"] == 1
+    assert set(body["meta"]) == {"resource_count", "available_filters"}
     assert body["links"] == {
         "self": "/api/v1/funds?page_size=1&page_num=2",
     }
@@ -1109,3 +1110,11 @@ def test_async_fake_client_closes_its_http_client(fake: FakeAplos) -> None:
         await own.aclose()
 
     anyio.run(run)
+
+
+def test_list_meta_names_the_supported_filters() -> None:
+    body = raw(make_fake(), "GET", "funds").json()
+    assert list(body["meta"]["available_filters"]) == ["f_accountnumber", "f_name"]
+    assert isinstance(body["meta"]["available_filters"], dict)
+    assert all(isinstance(v, str) for v in body["meta"]["available_filters"].values())
+    assert body["meta"]["resource_count"] == 2

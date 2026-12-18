@@ -1021,9 +1021,13 @@ class FakeAplos:
         links = {"self": f"{base}{page_num}"}
         if start + page_size < len(items):
             links["next"] = f"{base}{page_num + 1}"
+        # The real API lists each supported filter with a description of it.
+        available = dict.fromkeys(
+            sorted({*spec.filters, *spec.pruners}), "Supported by aplos.testing"
+        )
         return _envelope(
             {spec.list_key: [self._dump(spec, i, detail=False) for i in page]},
-            meta={"resource_count": len(page)},
+            meta={"resource_count": len(page), "available_filters": available},
             links=links,
         )
 
