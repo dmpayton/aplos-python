@@ -23,9 +23,10 @@ Until the first release is on PyPI, install from GitHub:
 - An `aplos` command for quick read-only lookups from the shell
 - `aplos.testing.FakeAplos`, an in-memory fake API for testing your own code
 
-The distribution is named `aplos-sdk` because `aplos` on PyPI is an unrelated, older project.
-It installs a package named `Aplos` (capital A), so the two only collide if both are installed
-on a case-insensitive filesystem (macOS or Windows defaults).
+You install `aplos-sdk` and `import aplos`. The install name differs because `aplos` on PyPI is
+an unrelated, older project (a linear-problem parser). That project's import name is `Aplos`, with a
+capital A, so the two can only clash if both are installed on a case-insensitive filesystem
+(the macOS and Windows defaults).
 
 ## Quick start
 
