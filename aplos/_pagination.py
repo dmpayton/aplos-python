@@ -23,6 +23,12 @@ def check_page_size(page_size: int | None) -> None:
         raise ValueError(msg)
 
 
+def check_limit(limit: int | None) -> None:
+    if limit is not None and limit < 0:
+        msg = f"limit must not be negative, got {limit}."
+        raise ValueError(msg)
+
+
 class SyncPaginator(Generic[T]):
     """Iterates every item of a list endpoint, fetching pages lazily as needed.
 
@@ -43,6 +49,31 @@ class SyncPaginator(Generic[T]):
             if not has_more or not items:
                 return
             page_num += 1
+
+    def first(self) -> T | None:
+        """Return the first item, or ``None`` if there are none.
+
+        This fetches a whole first page, not a single record; pass a small ``page_size`` to
+        ``list()`` to fetch less.
+        """
+        items, _ = self._fetch_page(1)
+        return items[0] if items else None
+
+    def to_list(self, limit: int | None = None) -> list[T]:
+        """Collect all items, or at most ``limit``, fetching no more pages than needed.
+
+        Pages are fetched whole, so a ``limit`` can still download up to a page of extra
+        records; pass a small ``page_size`` to ``list()`` to fetch less.
+        """
+        check_limit(limit)
+        result: list[T] = []
+        if limit == 0:
+            return result
+        for item in self:
+            result.append(item)
+            if limit is not None and len(result) >= limit:
+                break
+        return result
 
 
 class AsyncPaginator(Generic[T]):
@@ -66,3 +97,28 @@ class AsyncPaginator(Generic[T]):
             if not has_more or not items:
                 return
             page_num += 1
+
+    async def first(self) -> T | None:
+        """Return the first item, or ``None`` if there are none.
+
+        This fetches a whole first page, not a single record; pass a small ``page_size`` to
+        ``list()`` to fetch less.
+        """
+        items, _ = await self._fetch_page(1)
+        return items[0] if items else None
+
+    async def to_list(self, limit: int | None = None) -> list[T]:
+        """Collect all items, or at most ``limit``, fetching no more pages than needed.
+
+        Pages are fetched whole, so a ``limit`` can still download up to a page of extra
+        records; pass a small ``page_size`` to ``list()`` to fetch less.
+        """
+        check_limit(limit)
+        result: list[T] = []
+        if limit == 0:
+            return result
+        async for item in self:
+            result.append(item)
+            if limit is not None and len(result) >= limit:
+                break
+        return result
