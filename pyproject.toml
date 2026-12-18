@@ -34,6 +34,9 @@ Repository = "https://github.com/dmpayton/aplos-python"
 Issues = "https://github.com/dmpayton/aplos-python/issues"
 Changelog = "https://github.com/dmpayton/aplos-python/blob/main/CHANGELOG.md"
 
+[project.scripts]
+aplos = "aplos._cli:main"
+
 [dependency-groups]
 dev = [
     "mypy>=1.15",
