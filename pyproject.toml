@@ -28,6 +28,12 @@ dependencies = [
     "pydantic>=2.7,<3",
 ]
 
+[project.urls]
+Homepage = "https://github.com/dmpayton/aplos-python"
+Repository = "https://github.com/dmpayton/aplos-python"
+Issues = "https://github.com/dmpayton/aplos-python/issues"
+Changelog = "https://github.com/dmpayton/aplos-python/blob/main/CHANGELOG.md"
+
 [dependency-groups]
 dev = [
     "mypy>=1.15",

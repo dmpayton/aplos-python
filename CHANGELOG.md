@@ -1,0 +1,27 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
+[Semantic Versioning](https://semver.org/). Until 1.0, minor versions may include breaking changes.
+
+## [0.1.0] - Unreleased
+
+First release.
+
+### Added
+
+- `aplos.Aplos` (sync) and `aplos.AsyncAplos` (async) clients with the same API.
+- Resources: accounts, contacts, funds, tags, tax tags (read-only); transactions, payables,
+  receivables, contributions, individual contributions, purposes (full CRUD); `payables.pay`,
+  `receivables.receive`, and `partners.verify`.
+- Pydantic v2 models for every request and response. Money is `Decimal`, never `float`.
+- Aplos public-key authentication, with the access token cached and refreshed before it expires.
+- Lazy, automatic pagination for every `list()` method.
+- Retries with exponential backoff for rate limits, server errors, and connection failures.
+  Requests that record money (POSTs, `pay`, `receive`) are only retried when the server can't
+  have processed them.
+- A typed exception hierarchy under `aplos.AplosError`, with `aplos.ErrorCode` for Aplos's
+  documented error codes.
+- Configuration from `APLOS_CLIENT_ID`, `APLOS_PRIVATE_KEY`, and `APLOS_PRIVATE_KEY_PATH`.
+
+[0.1.0]: https://github.com/dmpayton/aplos-python/releases/tag/v0.1.0

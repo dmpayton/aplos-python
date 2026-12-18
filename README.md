@@ -1,5 +1,9 @@
 # aplos-sdk
 
+[![CI](https://github.com/dmpayton/aplos-python/actions/workflows/ci.yml/badge.svg)](https://github.com/dmpayton/aplos-python/actions/workflows/ci.yml)
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
 An unofficial, typed Python client for the [Aplos](https://www.aplos.com) Open API, for both
 sync and async code.
 
@@ -8,6 +12,9 @@ sync and async code.
 ```console
 pip install aplos-sdk
 ```
+
+Until the first release is on PyPI, install from GitHub:
+`pip install git+https://github.com/dmpayton/aplos-python`.
 
 - Sync (`aplos.Aplos`) and async (`aplos.AsyncAplos`) clients with the same API
 - Typed Pydantic models; money is `Decimal`, never `float`
@@ -26,7 +33,10 @@ settings page. The key file can be used exactly as downloaded.
 ```python
 import aplos
 
-with aplos.Aplos(client_id="your-client-id", private_key_path="aplos.key") as client:
+with aplos.Aplos(
+    client_id="your-client-id",
+    private_key_path="~/.config/aplos/aplos.key",
+) as client:
     for contact in client.contacts.list(name="smith"):
         print(contact.id, contact.firstname, contact.lastname)
 
@@ -39,6 +49,11 @@ Credentials can also come from the environment: `APLOS_CLIENT_ID`, and either
 ```python
 client = aplos.Aplos()  # reads the environment
 ```
+
+**Keep the private key secret.** Aplos API clients have no scopes or read-only mode: the key and
+client ID together can read and change every record the API exposes. Store the key outside your
+project (for example `~/.config/aplos/`, readable only by you), never commit it, and if it leaks,
+disable the client in Aplos's API settings and create a new one.
 
 ### Async
 
@@ -208,11 +223,25 @@ uv run mypy              # type-check (strict)
 
 Tests never touch the network; HTTP is mocked with [respx](https://lundberg.github.io/respx/).
 
+A separate, opt-in suite checks the library against the real API. It only reads data, and is
+skipped unless you run it explicitly with your own credentials:
+
+```console
+APLOS_CLIENT_ID=... APLOS_PRIVATE_KEY_PATH=~/.config/aplos/aplos.key uv run pytest -m live
+```
+
 Aplos documents the API only in its
 [help center](https://help.aplos.com/hc/en-us/sections/34126779266957-Aplos-Open-API).
 `uv run scripts/fetch_docs.py` downloads those articles and Aplos's example clients into
 `docs/aplos-api/` (git-ignored) for local reference.
 
+## Contributing
+
+Bug reports and pull requests are welcome in
+[GitHub issues](https://github.com/dmpayton/aplos-python/issues). Aplos's API is undocumented in
+places, so reports of responses that don't match the models are especially useful. See
+[CHANGELOG.md](CHANGELOG.md) for what changed in each release.
+
 ## License
 
-MIT
+MIT. See [LICENSE](LICENSE).
