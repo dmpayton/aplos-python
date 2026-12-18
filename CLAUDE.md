@@ -1,7 +1,7 @@
-# aplos-sdk
+# aplos-python
 
-Unofficial Python client for the Aplos Open API. Distribution name `aplos-sdk`, import name `aplos`
-(`aplos` on PyPI is taken by an unrelated project).
+Unofficial Python client for the Aplos Open API. Distribution name `aplos-python`, import name
+`aplos`.
 
 ## API reference
 

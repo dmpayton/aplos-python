@@ -1,4 +1,4 @@
-# aplos-sdk
+# aplos-python
 
 [![CI](https://github.com/dmpayton/aplos-python/actions/workflows/ci.yml/badge.svg)](https://github.com/dmpayton/aplos-python/actions/workflows/ci.yml)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
@@ -10,7 +10,7 @@ sync and async code.
 > **Status:** pre-alpha. Not affiliated with or endorsed by Aplos.
 
 ```console
-pip install aplos-sdk
+pip install aplos-python
 ```
 
 Until the first release is on PyPI, install from GitHub:
@@ -22,11 +22,6 @@ Until the first release is on PyPI, install from GitHub:
 - Automatic pagination, retries with backoff, and a typed exception hierarchy
 - An `aplos` command for quick read-only lookups from the shell
 - `aplos.testing.FakeAplos`, an in-memory fake API for testing your own code
-
-You install `aplos-sdk` and `import aplos`. The install name differs because `aplos` on PyPI is
-an unrelated, older project (a linear-problem parser). That project's import name is `Aplos`, with a
-capital A, so the two can only clash if both are installed on a case-insensitive filesystem
-(the macOS and Windows defaults).
 
 ## Quick start
 

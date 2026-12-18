@@ -1,5 +1,5 @@
 [project]
-name = "aplos-sdk"
+name = "aplos-python"
 version = "0.1.0.dev0"
 description = "Unofficial, typed Python client for the Aplos Open API."
 readme = "README.md"

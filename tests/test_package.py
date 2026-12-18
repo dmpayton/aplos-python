@@ -4,7 +4,7 @@ import aplos
 
 
 def test_version_matches_distribution_metadata() -> None:
-    assert aplos.__version__ == version("aplos-sdk")
+    assert aplos.__version__ == version("aplos-python")
 
 
 def test_public_names_are_importable() -> None:

@@ -42,7 +42,7 @@ DEFAULT_MAX_RETRIES: Final = 2
 INITIAL_RETRY_DELAY: Final = 0.5
 MAX_RETRY_DELAY: Final = 8.0
 MAX_RETRY_AFTER: Final = 60.0
-USER_AGENT: Final = f"aplos-sdk-python/{__version__}"
+USER_AGENT: Final = f"aplos-python/{__version__}"
 
 _RETRYABLE_STATUSES: Final = frozenset({429, 500, 502, 503, 504})
 # POST is not idempotent: retrying one the server may have processed could duplicate records.
