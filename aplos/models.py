@@ -276,7 +276,10 @@ class ContactAddress(_Response):
 
 
 class Contact(_Response):
-    """A person or company. ``emails``, ``phones``, and ``addresses`` are only in ``get``."""
+    """A person or company.
+
+    ``emails``, ``phones``, and ``addresses`` are only in ``get``; in ``list`` they're ``None``.
+    """
 
     id: int
     firstname: str | None = None
@@ -284,9 +287,9 @@ class Contact(_Response):
     companyname: str | None = None
     type: str | None = None
     email: str | None = None
-    emails: list[ContactEmail] = Field(default_factory=list)
-    phones: list[ContactPhone] = Field(default_factory=list)
-    addresses: list[ContactAddress] = Field(default_factory=list)
+    emails: list[ContactEmail] | None = None
+    phones: list[ContactPhone] | None = None
+    addresses: list[ContactAddress] | None = None
     created: dt.datetime | None = None
     modified: dt.datetime | None = None
     # Undocumented, but present in live responses.
@@ -400,7 +403,12 @@ class Transaction(_Response):
     modified: dt.datetime | None = None
     #: Undocumented, but present in live responses: the date falls in a closed period.
     in_closed_period: bool | None = None
-    lines: list[Line] = Field(default_factory=list)
+    #: Undocumented, but present in live responses on bank-imported transactions.
+    is_reconciled: bool | None = None
+    #: Undocumented, but present in live responses on some transactions (e.g. transfers).
+    id_number: int | None = None
+    #: Only included by ``get`` and writes; ``None`` in ``list`` results.
+    lines: list[Line] | None = None
 
 
 class TransactionInput(_Input):
@@ -439,7 +447,8 @@ class Payable(_Response):
     amount: Money | None = None
     paid: Money | None = None
     liability_account: AccountSummary | None = None
-    lines: list[Line] = Field(default_factory=list)
+    #: Only included by ``get`` and writes; ``None`` in ``list`` results.
+    lines: list[Line] | None = None
 
 
 class PayableInput(_Input):
@@ -466,7 +475,8 @@ class Receivable(_Response):
     amount: Money | None = None
     received: Money | None = None
     asset_account: AccountSummary | None = None
-    lines: list[Line] = Field(default_factory=list)
+    #: Only included by ``get`` and writes; ``None`` in ``list`` results.
+    lines: list[Line] | None = None
 
 
 class ReceivableInput(_Input):
@@ -514,7 +524,8 @@ class Contribution(_Response):
     description: str | None = None
     date: dt.date | None = None
     source_url: str | None = None
-    lines: list[ContributionLine] = Field(default_factory=list)
+    #: Only included by ``get`` and writes; ``None`` in ``list`` results.
+    lines: list[ContributionLine] | None = None
     created: dt.datetime | None = None
     modified: dt.datetime | None = None
     deposit_transaction_id: int | None = None

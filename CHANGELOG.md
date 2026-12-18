@@ -18,6 +18,9 @@ First release.
 - Accounts, funds, and purposes in requests accept a plain number, a fetched model, or a
   `...Ref` (`LineInput(amount=..., account=1000, fund=1)`).
 - Aplos public-key authentication, with the access token cached and refreshed before it expires.
+- Fields only returned by `get` (transaction, payable, receivable, and contribution `lines`;
+  contact `emails`, `phones`, `addresses`) are `None` in `list()` results, not an empty list,
+  so "not loaded" can't be mistaken for "none".
 - Lazy, automatic pagination for every `list()` method, with `.first()` and
   `.to_list(limit=...)`.
 - `find(name)` on accounts, funds, and purposes, for an exact-name lookup.

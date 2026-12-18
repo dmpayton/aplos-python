@@ -118,7 +118,7 @@ def test_accounts(api: Api) -> None:
 def test_contacts(api: Api) -> None:
     listed = api(lambda c: c.contacts.list())
     assert ids(listed) == [1, 2]
-    assert listed[1].emails == []  # detail-only fields are not in lists
+    assert listed[1].emails is None  # detail-only fields are not in lists
     detail = api(lambda c: c.contacts.get(2))
     assert detail.emails[0].address == "jane.alt@example.net"
     assert detail.phones[0].telnum == "555-0100"
@@ -340,7 +340,7 @@ def test_transaction_round_trip(fake: FakeAplos, api: Api) -> None:
 
     fetched = api(lambda c: c.transactions.get(created.id, all_tags=True))
     assert fetched == created
-    assert api(lambda c: c.transactions.list())[0].lines == []
+    assert api(lambda c: c.transactions.list())[0].lines is None
 
     updated = api(lambda c: c.transactions.update(created.id, transaction_input("Rent 2")))
     assert (updated.id, updated.memo, updated.created) == (created.id, "Rent 2", created.created)
@@ -500,7 +500,7 @@ def test_payable_lifecycle(fake: FakeAplos, api: Api) -> None:
     updated = api(lambda c: c.payables.update(created.id, inp))
     assert (updated.paid, updated.created) == (Decimal(40), created.created)
 
-    assert api(lambda c: c.payables.list())[0].lines == []
+    assert api(lambda c: c.payables.list())[0].lines is None
     api(lambda c: c.payables.delete(created.id))
     assert fake.all(models.Payable) == []
 
@@ -1069,7 +1069,7 @@ def test_contribution_list_has_only_the_summary_fields(fake: FakeAplos, api: Api
         "created",
         "modified",
     }
-    assert listed.lines == []
+    assert listed.lines is None
     assert listed.amount is None
     assert api(lambda c: c.contributions.get(created.id)).amount == Decimal(35)
     # Filters still read the stored record, which has lines.

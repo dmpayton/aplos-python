@@ -38,6 +38,7 @@ def test_response_parses_documented_payload() -> None:
     )
     assert transaction.contact is not None
     assert transaction.contact.companyname == "Aplos"
+    assert transaction.lines is not None
     assert [line.amount for line in transaction.lines] == [Decimal("123.45"), Decimal("-123.45")]
     assert transaction.modified is None
 
@@ -284,3 +285,12 @@ class TestRefShorthand:
 
         assert contribution.expense_account is None
         assert "expense_account" not in contribution.model_dump(mode="json", exclude_none=True)
+
+
+def test_transaction_live_only_fields_and_unloaded_lines() -> None:
+    listed = models.Transaction.model_validate({"id": 1, "is_reconciled": False, "id_number": 6})
+    assert listed.is_reconciled is False
+    assert listed.id_number == 6
+    assert listed.lines is None  # lists don't include lines
+    assert "lines" not in listed.model_dump(exclude_none=True)
+    assert models.Contact.model_validate({"id": 1}).emails is None

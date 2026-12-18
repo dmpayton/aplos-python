@@ -240,11 +240,11 @@ def _contacts(item: Any) -> list[Any]:
 
 
 def _line_accounts(item: Any) -> list[int]:
-    return [line.account.account_number for line in item.lines if line.account is not None]
+    return [line.account.account_number for line in item.lines or () if line.account is not None]
 
 
 def _line_funds(item: Any) -> list[int]:
-    return [line.fund.id for line in item.lines if line.fund is not None]
+    return [line.fund.id for line in item.lines or () if line.fund is not None]
 
 
 _CONTACT_FILTERS: Final[dict[str, Callable[[Any, str], bool]]] = {
@@ -538,7 +538,7 @@ _SPECS: Final[tuple[_Spec, ...]] = (
         "contact",
         missing="server_error",
         filters={
-            "f_email": _text(lambda c: [c.email, *(e.address for e in c.emails)]),
+            "f_email": _text(lambda c: [c.email, *(e.address for e in c.emails or ())]),
             "f_name": _text(_names),
             "f_type": _equals(lambda c: [c.type]),
             "f_lastupdated": _updated_since(lambda c: c.modified or c.created),
