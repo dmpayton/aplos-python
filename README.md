@@ -20,6 +20,8 @@ Until the first release is on PyPI, install from GitHub:
 - Typed Pydantic models; money is `Decimal`, never `float`
 - Handles Aplos's public-key auth for you, and caches the access token
 - Automatic pagination, retries with backoff, and a typed exception hierarchy
+- An `aplos` command for quick read-only lookups from the shell
+- `aplos.testing.FakeAplos`, an in-memory fake API for testing your own code
 
 The distribution is named `aplos-sdk` because `aplos` on PyPI is an unrelated, older project.
 It installs a package named `Aplos` (capital A), so the two only collide if both are installed
@@ -88,7 +90,6 @@ Aplos documents no create, update, or delete operations for accounts, contacts, 
 `list()` methods take keyword filters and return a lazy iterator that fetches pages as you go:
 
 ```python
-import itertools
 from datetime import UTC, date, datetime
 
 recent = client.transactions.list(
@@ -101,10 +102,22 @@ recent = client.transactions.list(
 for transaction in recent:
     print(transaction.date, transaction.amount)
 
-first_ten = list(itertools.islice(client.contacts.list(), 10))
+first_ten = client.contacts.list().to_list(limit=10)
+one = client.transactions.list(start_date=date(2025, 1, 1)).first()  # or None
 ```
 
-Text filters match any part of the field, case-insensitively.
+Text filters match any part of the field, case-insensitively. The async paginator has the same
+helpers: `await client.contacts.list().to_list(limit=10)`.
+
+To get one account, fund, or purpose by its exact name (ignoring case), use `find()`:
+
+```python
+general = client.funds.find("General Fund")
+checking = client.accounts.find("Checking", enabled=True)
+```
+
+`find()` raises `aplos.NoMatchError` if nothing has that name, and `aplos.AmbiguousMatchError`
+(with the candidates in `.matches`) if more than one does. Both derive from `aplos.MatchError`.
 
 ### Creating and updating
 
@@ -133,6 +146,10 @@ client.payables.pay(42, paid_date=date(2025, 6, 15), cash_account=1000)
 Accounts, funds, and purposes in a request can be given as a plain number (account number or
 ID), as a fetched model (`client.funds.get(1)`), or as an explicit `AccountRef`, `FundRef`, or
 `PurposeRef`. They're all sent the same way.
+
+Transaction lines must balance (sum to zero) within each fund, and a transaction needs at least
+two lines. This is checked before anything is sent, so a mistake raises Pydantic's
+`ValidationError` instead of reaching Aplos.
 
 `update()` replaces the whole record, lines included, as the API does.
 
@@ -163,10 +180,13 @@ AplosError
 │   ├── AuthenticationError         # 401
 │   ├── PermissionDeniedError       # 403
 │   ├── NotFoundError               # 404
-│   ├── UnprocessableEntityError    # 422, e.g. unbalanced lines or a closed period
+│   ├── UnprocessableEntityError    # 422, e.g. a closed period
 │   ├── RateLimitError              # 429
 │   └── InternalServerError         # 5xx
 ├── APIResponseValidationError  # success response in an unexpected shape
+├── MatchError                  # find() didn't match exactly one record
+│   ├── NoMatchError
+│   └── AmbiguousMatchError
 └── TokenDecryptionError        # the private key doesn't match the client ID
 ```
 
@@ -186,6 +206,51 @@ Aplos isn't consistent about missing records. Accounts, funds, and purposes answ
 success response, which this library raises as `NotFoundError`. Contacts and transactions
 answer with a server error (500, code 5000), which surfaces as `InternalServerError`, because
 it can't be told apart from a real failure.
+
+## Command line
+
+Installing the package adds an `aplos` command for quick lookups. It reads credentials from the
+environment variables above, and it can only read: there are no commands that change data.
+
+```console
+aplos funds list
+aplos transactions list --start-date 2025-01-01 --limit 20
+aplos contacts list --name smith | jq .email
+aplos transactions get 12345 --all-tags
+```
+
+`list` prints one JSON object per line; `get` prints one formatted JSON object. Run
+`aplos <resource> list --help` to see its filters.
+
+## Testing your code
+
+`aplos.testing.FakeAplos` is an in-memory stand-in for the Aplos API. The real clients run
+against it unchanged (auth, pagination, and errors included), so you don't have to mock HTTP:
+
+```python
+from decimal import Decimal
+from aplos import models
+from aplos.testing import FakeAplos
+
+
+def test_records_grant():
+    fake = FakeAplos()
+    fake.add(models.Fund(id=1, name="General Fund"))
+    fake.add(models.Account(account_number=1000, name="Checking"))
+    fake.add(models.Account(account_number=4000, name="Grants"))
+
+    with fake.client() as client:  # or fake.async_client()
+        record_grant(client, Decimal("500.00"))  # your code
+
+    [transaction] = fake.all(models.Transaction)
+    assert transaction.amount == Decimal("500.00")
+```
+
+It reproduces Aplos's documented behavior, including its quirks for missing records. Writes that
+refer to an account, fund, purpose, or contact you haven't added are rejected, to catch typos
+in IDs; pass `FakeAplos(strict_refs=False)` to allow them. Filters the fake doesn't
+implement fail loudly instead of being ignored. Its module docstring lists what isn't modelled,
+such as closed periods.
 
 ## Retries, timeouts, and tokens
 

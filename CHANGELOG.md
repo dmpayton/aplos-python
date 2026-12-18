@@ -18,12 +18,17 @@ First release.
 - Accounts, funds, and purposes in requests accept a plain number, a fetched model, or a
   `...Ref` (`LineInput(amount=..., account=1000, fund=1)`).
 - Aplos public-key authentication, with the access token cached and refreshed before it expires.
-- Lazy, automatic pagination for every `list()` method.
+- Lazy, automatic pagination for every `list()` method, with `.first()` and
+  `.to_list(limit=...)`.
+- `find(name)` on accounts, funds, and purposes, for an exact-name lookup.
+- Transaction lines are checked to balance per fund before they're sent.
 - Retries with exponential backoff for rate limits, server errors, and connection failures.
   Requests that record money (POSTs, `pay`, `receive`) are only retried when the server can't
   have processed them.
 - A typed exception hierarchy under `aplos.AplosError`, with `aplos.ErrorCode` for Aplos's
   documented error codes.
 - Configuration from `APLOS_CLIENT_ID`, `APLOS_PRIVATE_KEY`, and `APLOS_PRIVATE_KEY_PATH`.
+- A read-only `aplos` command-line tool (`aplos <resource> list|get`), printing JSON.
+- `aplos.testing.FakeAplos`, an in-memory fake of the API for testing code that uses this library.
 
 [0.1.0]: https://github.com/dmpayton/aplos-python/releases/tag/v0.1.0

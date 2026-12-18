@@ -34,6 +34,11 @@ API quirks the code relies on:
 - `aplos/models.py` (public): response models (allow extra fields) and `...Input`/`...Ref` request
   models (forbid extra fields). Money is `Money` (Decimal, sent as a JSON number).
 - `aplos/_resources/`: one sync and one async class per resource, over `SyncResource`/`AsyncResource`.
+- `aplos/_cli.py`: the `aplos` command (argparse, stdlib only). Read-only by design: only `list`
+  and `get` subcommands. Never add commands that write.
+- `aplos/testing.py` (public): `FakeAplos`, an in-memory fake API behind an `httpx.MockTransport`.
+  When the API, its quirks, or a model changes, update the fake too, and keep its docstring's
+  list of guessed and unmodelled behavior accurate.
 
 ## Design decisions
 
