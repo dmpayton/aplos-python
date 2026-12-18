@@ -417,6 +417,8 @@ def test_payables(api: Api, mock_api: respx.MockRouter) -> None:
     updated = api(lambda c: c.payables.update(2, PAYABLE_INPUT))
     api(lambda c: c.payables.delete(2))
     paid = api(lambda c: c.payables.pay(2, paid_date=dt.date(2015, 1, 15), cash_account=1000))
+    cash = models.Account(account_number=1000, name="Cash")
+    api(lambda c: c.payables.pay(2, paid_date=dt.date(2015, 1, 15), cash_account=cash))
 
     assert query(list_route) == BILL_QUERY
     assert query(get) == {"allTags": "y"}

@@ -15,6 +15,8 @@ First release.
   receivables, contributions, individual contributions, purposes (full CRUD); `payables.pay`,
   `receivables.receive`, and `partners.verify`.
 - Pydantic v2 models for every request and response. Money is `Decimal`, never `float`.
+- Accounts, funds, and purposes in requests accept a plain number, a fetched model, or a
+  `...Ref` (`LineInput(amount=..., account=1000, fund=1)`).
 - Aplos public-key authentication, with the access token cached and refreshed before it expires.
 - Lazy, automatic pagination for every `list()` method.
 - Retries with exponential backoff for rate limits, server errors, and connection failures.

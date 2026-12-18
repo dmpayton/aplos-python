@@ -11,14 +11,26 @@ from __future__ import annotations
 
 import datetime as dt
 from decimal import Decimal
-from typing import Annotated, Literal, Self
+from typing import TYPE_CHECKING, Annotated, Any, Literal, Self, TypeVar
 
-from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PlainSerializer,
+    PlainValidator,
+    SerializationInfo,
+    model_validator,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 __all__ = [
     "Account",
     "AccountCategory",
     "AccountGroup",
+    "AccountLike",
     "AccountRef",
     "AccountSummary",
     "Contact",
@@ -33,6 +45,7 @@ __all__ = [
     "ContributionLine",
     "ContributionLineInput",
     "Fund",
+    "FundLike",
     "FundRef",
     "FundSummary",
     "IndividualContribution",
@@ -45,6 +58,7 @@ __all__ = [
     "PayableInput",
     "Purpose",
     "PurposeInput",
+    "PurposeLike",
     "PurposeRef",
     "PurposeSummary",
     "Receivable",
@@ -284,10 +298,58 @@ class Purpose(_Response):
     fund: FundSummary | None = None
 
 
+_RefT = TypeVar("_RefT", bound=BaseModel)
+
+
+def _ref_converter(ref: type[_RefT], key: str, *sources: type[BaseModel]) -> Callable[[Any], _RefT]:
+    """Accept a ref, a plain number, a matching fetched model, or a mapping, as ``ref``.
+
+    Only the listed models are unwrapped: passing, say, a ``Transaction`` where a fund belongs is
+    an error, not a silent use of the transaction's ID.
+    """
+
+    def convert(value: Any) -> _RefT:
+        if isinstance(value, ref):
+            return value
+        if isinstance(value, int) and not isinstance(value, bool):
+            value = {key: value}
+        elif isinstance(value, sources):
+            value = {key: getattr(value, key)}
+        return ref.model_validate(value)
+
+    return convert
+
+
+def _dump_ref(value: BaseModel, info: SerializationInfo) -> Any:
+    # The aliases below are unions for type checkers only; after validation the value is
+    # always a ref model, so serialize it as one instead of letting pydantic guess.
+    return value.model_dump(mode=info.mode, exclude_none=info.exclude_none)
+
+
+_REF_SERIALIZER = PlainSerializer(_dump_ref)
+
+to_account_ref = _ref_converter(AccountRef, "account_number", Account, AccountSummary)
+to_fund_ref = _ref_converter(FundRef, "id", Fund, FundSummary)
+to_purpose_ref = _ref_converter(PurposeRef, "id", Purpose, PurposeSummary)
+
+#: An account in a request: an account number, an ``AccountRef``, or a fetched ``Account``.
+AccountLike = Annotated[
+    AccountRef | Account | AccountSummary | int, PlainValidator(to_account_ref), _REF_SERIALIZER
+]
+#: A fund in a request: a fund ID, a ``FundRef``, or a fetched ``Fund``.
+FundLike = Annotated[
+    FundRef | Fund | FundSummary | int, PlainValidator(to_fund_ref), _REF_SERIALIZER
+]
+#: A purpose in a request: a purpose ID, a ``PurposeRef``, or a fetched ``Purpose``.
+PurposeLike = Annotated[
+    PurposeRef | Purpose | PurposeSummary | int, PlainValidator(to_purpose_ref), _REF_SERIALIZER
+]
+
+
 class PurposeInput(_Input):
     name: str
-    income_account: AccountRef
-    fund: FundRef
+    income_account: AccountLike
+    fund: FundLike
     description: str | None = None
     is_enabled: bool | None = None
 
@@ -309,8 +371,8 @@ class LineInput(_Input):
     """One line of a transaction, payable, or receivable in a request."""
 
     amount: Money
-    account: AccountRef
-    fund: FundRef
+    account: AccountLike
+    fund: FundLike
     note: str | None = None
 
 
@@ -359,7 +421,7 @@ class Payable(_Response):
 
 class PayableInput(_Input):
     bill_date: dt.date
-    liability_account: AccountRef
+    liability_account: AccountLike
     lines: list[LineInput] = Field(min_length=1)
     due_date: dt.date | None = None
     reference_num: str | None = None
@@ -386,7 +448,7 @@ class Receivable(_Response):
 
 class ReceivableInput(_Input):
     bill_date: dt.date
-    asset_account: AccountRef
+    asset_account: AccountLike
     lines: list[LineInput] = Field(min_length=1)
     due_date: dt.date | None = None
     reference_num: str | None = None
@@ -413,7 +475,7 @@ class ContributionLine(_Response):
 
 class ContributionLineInput(_Input):
     contact: ContactInput
-    purpose: PurposeRef
+    purpose: PurposeLike
     amount: Money
     note: str | None = None
     expense_amount: Money | None = None
@@ -443,12 +505,12 @@ class Contribution(_Response):
 
 class ContributionInput(_Input):
     date: dt.date
-    deposit_account: AccountRef
+    deposit_account: AccountLike
     lines: list[ContributionLineInput] = Field(min_length=1)
     name: str | None = None
     description: str | None = None
     source_url: str | None = None
-    expense_account: AccountRef | None = None
+    expense_account: AccountLike | None = None
     expense_contact: ContactInput | None = None
 
 
@@ -471,7 +533,7 @@ class IndividualContribution(_Response):
 class IndividualContributionInput(_Input):
     contact: ContactInput
     date: dt.date
-    purpose: PurposeRef
+    purpose: PurposeLike
     amount: Money
     note: str | None = None
     is_ntd: bool | None = None

@@ -167,3 +167,80 @@ def test_largest_money_value_round_trips_exactly() -> None:
     )
 
     assert json.loads(line.model_dump_json(), parse_float=Decimal)["amount"] == line.amount
+
+
+class TestRefShorthand:
+    """Request models accept a number, a ref, a mapping, or a fetched model for accounts,
+    funds, and purposes, and always send the same ref JSON."""
+
+    @pytest.mark.parametrize(
+        "fund",
+        [
+            1,
+            models.FundRef(id=1),
+            {"id": 1},
+            models.Fund(id=1, name="General", balance_account_number=3000),
+            models.FundSummary(id=1, name="General"),
+        ],
+        ids=["int", "ref", "mapping", "fund", "summary"],
+    )
+    @pytest.mark.parametrize(
+        "account",
+        [
+            1000,
+            models.AccountRef(account_number=1000),
+            {"account_number": 1000},
+            models.Account(account_number=1000, name="Cash", category="asset"),
+            models.AccountSummary(account_number=1000, name="Cash"),
+        ],
+        ids=["int", "ref", "mapping", "account", "summary"],
+    )
+    def test_line_accepts_every_form(self, account: object, fund: object) -> None:
+        line = models.LineInput(amount=Decimal("5.00"), account=account, fund=fund)
+
+        assert line.account == models.AccountRef(account_number=1000)
+        assert line.fund == models.FundRef(id=1)
+        assert line.model_dump(mode="json", exclude_none=True) == {
+            "amount": 5,
+            "account": {"account_number": 1000},
+            "fund": {"id": 1},
+        }
+
+    @pytest.mark.parametrize(
+        "purpose",
+        [7, models.PurposeRef(id=7), models.Purpose(id=7), models.PurposeSummary(id=7)],
+    )
+    def test_purpose(self, purpose: object) -> None:
+        contribution = models.IndividualContributionInput(
+            contact={"id": 1}, date=dt.date(2025, 1, 1), purpose=purpose, amount=Decimal(10)
+        )
+
+        assert contribution.model_dump(mode="json")["purpose"] == {"id": 7}
+
+    @pytest.mark.parametrize(
+        "fund",
+        [
+            True,
+            "1",
+            1.5,
+            None,
+            {"id": 1, "name": "extra fields are still rejected"},
+            # Another resource's ID must never be used as a fund's by accident.
+            models.Transaction(id=1),
+            models.AccountRef(account_number=1),
+            models.Purpose(id=1),
+        ],
+    )
+    def test_rejects_anything_else(self, fund: object) -> None:
+        with pytest.raises(pydantic.ValidationError):
+            models.LineInput(amount=Decimal(1), account=1000, fund=fund)
+
+    def test_optional_account_stays_optional(self) -> None:
+        contribution = models.ContributionInput(
+            date=dt.date(2025, 1, 1),
+            deposit_account=1000,
+            lines=[{"contact": {"id": 1}, "purpose": 7, "amount": Decimal(10)}],
+        )
+
+        assert contribution.expense_account is None
+        assert "expense_account" not in contribution.model_dump(mode="json", exclude_none=True)

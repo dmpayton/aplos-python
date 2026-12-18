@@ -113,7 +113,7 @@ sent:
 
 ```python
 from decimal import Decimal
-from aplos.models import AccountRef, ContactInput, FundRef, LineInput, TransactionInput
+from aplos.models import ContactInput, LineInput, TransactionInput
 
 transaction = client.transactions.create(
     TransactionInput(
@@ -121,22 +121,18 @@ transaction = client.transactions.create(
         note="Grant received",
         contact=ContactInput(companyname="Example Foundation", type="company"),
         lines=[
-            LineInput(
-                amount=Decimal("500.00"),
-                account=AccountRef(account_number=1000),
-                fund=FundRef(id=1),
-            ),
-            LineInput(
-                amount=Decimal("-500.00"),
-                account=AccountRef(account_number=4000),
-                fund=FundRef(id=1),
-            ),
+            LineInput(amount=Decimal("500.00"), account=1000, fund=1),
+            LineInput(amount=Decimal("-500.00"), account=4000, fund=1),
         ],
     )
 )
 
 client.payables.pay(42, paid_date=date(2025, 6, 15), cash_account=1000)
 ```
+
+Accounts, funds, and purposes in a request can be given as a plain number (account number or
+ID), as a fetched model (`client.funds.get(1)`), or as an explicit `AccountRef`, `FundRef`, or
+`PurposeRef`. They're all sent the same way.
 
 `update()` replaces the whole record, lines included, as the API does.
 

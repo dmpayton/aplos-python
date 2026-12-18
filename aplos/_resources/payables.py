@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING, Any
 
 from aplos._params import build_params
 from aplos._resources._base import AsyncResource, SyncResource, path_id, to_json
-from aplos.models import AccountRef, Payable, PayableInput
+from aplos.models import Payable, PayableInput, to_account_ref
 
 if TYPE_CHECKING:
     import datetime as dt
@@ -12,6 +12,7 @@ if TYPE_CHECKING:
     from decimal import Decimal
 
     from aplos._pagination import AsyncPaginator, SyncPaginator
+    from aplos.models import AccountLike
 
 _PATH = "payables"
 _KEY = "payable"
@@ -43,13 +44,11 @@ def _filters(
     )
 
 
-def _payment(paid_date: dt.date, cash_account: int | AccountRef) -> dict[str, Any]:
-    account = (
-        cash_account
-        if isinstance(cash_account, AccountRef)
-        else AccountRef(account_number=cash_account)
-    )
-    return {"paid_date": paid_date.isoformat(), "cash_account": account.model_dump(mode="json")}
+def _payment(paid_date: dt.date, cash_account: AccountLike) -> dict[str, Any]:
+    return {
+        "paid_date": paid_date.isoformat(),
+        "cash_account": to_account_ref(cash_account).model_dump(mode="json"),
+    }
 
 
 class Payables(SyncResource):
@@ -118,10 +117,8 @@ class Payables(SyncResource):
     def delete(self, payable_id: int) -> None:
         self._delete(f"{_PATH}/{path_id(payable_id)}")
 
-    def pay(
-        self, payable_id: int, *, paid_date: dt.date, cash_account: int | AccountRef
-    ) -> Payable:
-        """Record payment of a payable from ``cash_account`` (an account number or ref)."""
+    def pay(self, payable_id: int, *, paid_date: dt.date, cash_account: AccountLike) -> Payable:
+        """Record payment of a payable from ``cash_account``: a number, ref, or ``Account``."""
         return self._write(
             "PUT",
             f"{_PATH}/{path_id(payable_id)}/pay",
@@ -201,9 +198,9 @@ class AsyncPayables(AsyncResource):
         await self._delete(f"{_PATH}/{path_id(payable_id)}")
 
     async def pay(
-        self, payable_id: int, *, paid_date: dt.date, cash_account: int | AccountRef
+        self, payable_id: int, *, paid_date: dt.date, cash_account: AccountLike
     ) -> Payable:
-        """Record payment of a payable from ``cash_account`` (an account number or ref)."""
+        """Record payment of a payable from ``cash_account``: a number, ref, or ``Account``."""
         return await self._write(
             "PUT",
             f"{_PATH}/{path_id(payable_id)}/pay",

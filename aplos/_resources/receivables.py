@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING, Any
 
 from aplos._params import build_params
 from aplos._resources._base import AsyncResource, SyncResource, path_id, to_json
-from aplos.models import AccountRef, Receivable, ReceivableInput
+from aplos.models import Receivable, ReceivableInput, to_account_ref
 
 if TYPE_CHECKING:
     import datetime as dt
@@ -12,6 +12,7 @@ if TYPE_CHECKING:
     from decimal import Decimal
 
     from aplos._pagination import AsyncPaginator, SyncPaginator
+    from aplos.models import AccountLike
 
 _PATH = "receivables"
 _KEY = "receivable"
@@ -43,15 +44,10 @@ def _filters(
     )
 
 
-def _receipt(received_date: dt.date, cash_account: int | AccountRef) -> dict[str, Any]:
-    account = (
-        cash_account
-        if isinstance(cash_account, AccountRef)
-        else AccountRef(account_number=cash_account)
-    )
+def _receipt(received_date: dt.date, cash_account: AccountLike) -> dict[str, Any]:
     return {
         "received_date": received_date.isoformat(),
-        "cash_account": account.model_dump(mode="json"),
+        "cash_account": to_account_ref(cash_account).model_dump(mode="json"),
     }
 
 
@@ -128,9 +124,9 @@ class Receivables(SyncResource):
         self._delete(f"{_PATH}/{path_id(receivable_id)}")
 
     def receive(
-        self, receivable_id: int, *, received_date: dt.date, cash_account: int | AccountRef
+        self, receivable_id: int, *, received_date: dt.date, cash_account: AccountLike
     ) -> Receivable:
-        """Record receipt of a receivable into ``cash_account`` (an account number or ref)."""
+        """Record receipt of a receivable into ``cash_account``: a number, ref, or ``Account``."""
         return self._write(
             "PUT",
             f"{_PATH}/{path_id(receivable_id)}/receive",
@@ -216,9 +212,9 @@ class AsyncReceivables(AsyncResource):
         await self._delete(f"{_PATH}/{path_id(receivable_id)}")
 
     async def receive(
-        self, receivable_id: int, *, received_date: dt.date, cash_account: int | AccountRef
+        self, receivable_id: int, *, received_date: dt.date, cash_account: AccountLike
     ) -> Receivable:
-        """Record receipt of a receivable into ``cash_account`` (an account number or ref)."""
+        """Record receipt of a receivable into ``cash_account``: a number, ref, or ``Account``."""
         return await self._write(
             "PUT",
             f"{_PATH}/{path_id(receivable_id)}/receive",
