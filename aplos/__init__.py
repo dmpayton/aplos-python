@@ -3,6 +3,7 @@
 from aplos import models
 from aplos._client import Aplos, AsyncAplos
 from aplos._exceptions import (
+    AmbiguousMatchError,
     APIConnectionError,
     APIResponseValidationError,
     APIStatusError,
@@ -11,6 +12,8 @@ from aplos._exceptions import (
     AuthenticationError,
     ErrorCode,
     InternalServerError,
+    MatchError,
+    NoMatchError,
     NotFoundError,
     PermissionDeniedError,
     RateLimitError,
@@ -25,6 +28,7 @@ __all__ = [
     "APIResponseValidationError",
     "APIStatusError",
     "APITimeoutError",
+    "AmbiguousMatchError",
     "Aplos",
     "AplosError",
     "AsyncAplos",
@@ -32,6 +36,8 @@ __all__ = [
     "AuthenticationError",
     "ErrorCode",
     "InternalServerError",
+    "MatchError",
+    "NoMatchError",
     "NotFoundError",
     "PermissionDeniedError",
     "RateLimitError",

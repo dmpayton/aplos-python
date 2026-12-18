@@ -3,17 +3,39 @@
 from __future__ import annotations
 
 import operator
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeVar
 
 from pydantic import BaseModel
 
+from aplos._exceptions import AmbiguousMatchError, NoMatchError
 from aplos._pagination import AsyncPaginator, SyncPaginator, check_page_size, page_params
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
 
     from aplos._base_client import ModelT
     from aplos._client import Aplos, AsyncAplos
+
+
+_M = TypeVar("_M")
+
+
+def pick_match(kind: str, name: str, candidates: list[_M], label: Callable[[_M], Any]) -> _M:
+    """Return the one candidate whose name equals ``name`` (case-insensitively), else raise."""
+    wanted = name.casefold()
+    matches = [
+        m
+        for m in candidates
+        if (found := getattr(m, "name", None)) is not None and found.casefold() == wanted
+    ]
+    if not matches:
+        msg = f"No {kind} is named {name!r}."
+        raise NoMatchError(msg)
+    if len(matches) > 1:
+        ids = ", ".join(str(label(m)) for m in matches)
+        msg = f"{len(matches)} {kind}s are named {name!r}: {ids}."
+        raise AmbiguousMatchError(msg, matches=matches)
+    return matches[0]
 
 
 def path_id(value: object) -> int:

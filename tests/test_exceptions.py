@@ -84,3 +84,17 @@ def test_non_json_body_is_kept_as_text() -> None:
 
 def test_timeout_is_a_connection_error() -> None:
     assert issubclass(aplos.APITimeoutError, aplos.APIConnectionError)
+
+
+def test_ambiguous_match_error_survives_pickle_and_copy() -> None:
+    import copy
+    import pickle
+
+    original = aplos.AmbiguousMatchError("2 funds are named 'x'", matches=[1, 2])
+    for clone in (pickle.loads(pickle.dumps(original)), copy.copy(original)):  # noqa: S301
+        assert isinstance(clone, aplos.AmbiguousMatchError)
+        assert (str(clone), clone.matches) == ("2 funds are named 'x'", [1, 2])
+
+
+def test_ambiguous_match_error_matches_is_optional() -> None:
+    assert aplos.AmbiguousMatchError("x").matches == []

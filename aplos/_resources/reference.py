@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from aplos._params import build_params
-from aplos._resources._base import AsyncResource, SyncResource, path_id
+from aplos._resources._base import AsyncResource, SyncResource, path_id, pick_match
 from aplos.models import Account, Contact, Fund, TagCategory, TaxTagCategory
 
 if TYPE_CHECKING:
@@ -32,6 +32,16 @@ class Accounts(SyncResource):
             "accounts", Account, list_key="accounts", params=params, page_size=page_size
         )
 
+    def find(self, name: str, *, enabled: bool | None = None) -> Account:
+        """Return the account named exactly ``name`` (case-insensitive, surrounding whitespace
+        ignored), optionally only among enabled or disabled accounts.
+
+        Raises ``NoMatchError`` or ``AmbiguousMatchError`` unless exactly one matches.
+        """
+        name = name.strip()
+        found = list(self.list(name=name, enabled=enabled))
+        return pick_match("account", name, found, lambda a: a.account_number)
+
     def get(self, account_number: int) -> Account:
         return self._retrieve(
             f"accounts/{path_id(account_number)}", Account, key="account", list_key="accounts"
@@ -54,6 +64,16 @@ class AsyncAccounts(AsyncResource):
         return self._list(
             "accounts", Account, list_key="accounts", params=params, page_size=page_size
         )
+
+    async def find(self, name: str, *, enabled: bool | None = None) -> Account:
+        """Return the account named exactly ``name`` (case-insensitive, surrounding whitespace
+        ignored), optionally only among enabled or disabled accounts.
+
+        Raises ``NoMatchError`` or ``AmbiguousMatchError`` unless exactly one matches.
+        """
+        name = name.strip()
+        found = [m async for m in self.list(name=name, enabled=enabled)]
+        return pick_match("account", name, found, lambda a: a.account_number)
 
     async def get(self, account_number: int) -> Account:
         return await self._retrieve(
@@ -135,6 +155,15 @@ class Funds(SyncResource):
         params = build_params(f_accountnumber=balance_account_number, f_name=name)
         return self._list("funds", Fund, list_key="funds", params=params, page_size=page_size)
 
+    def find(self, name: str) -> Fund:
+        """Return the fund named exactly ``name`` (case-insensitive, surrounding whitespace
+        ignored).
+
+        Raises ``NoMatchError`` or ``AmbiguousMatchError`` unless exactly one matches.
+        """
+        name = name.strip()
+        return pick_match("fund", name, list(self.list(name=name)), lambda f: f.id)
+
     def get(self, fund_id: int) -> Fund:
         return self._retrieve(f"funds/{path_id(fund_id)}", Fund, key="fund", list_key="funds")
 
@@ -150,6 +179,16 @@ class AsyncFunds(AsyncResource):
         """Iterate over funds. ``name`` matches any part of the name, case-insensitively."""
         params = build_params(f_accountnumber=balance_account_number, f_name=name)
         return self._list("funds", Fund, list_key="funds", params=params, page_size=page_size)
+
+    async def find(self, name: str) -> Fund:
+        """Return the fund named exactly ``name`` (case-insensitive, surrounding whitespace
+        ignored).
+
+        Raises ``NoMatchError`` or ``AmbiguousMatchError`` unless exactly one matches.
+        """
+        name = name.strip()
+        found = [m async for m in self.list(name=name)]
+        return pick_match("fund", name, found, lambda f: f.id)
 
     async def get(self, fund_id: int) -> Fund:
         return await self._retrieve(f"funds/{path_id(fund_id)}", Fund, key="fund", list_key="funds")

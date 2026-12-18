@@ -18,10 +18,13 @@ __all__ = [
     "APIResponseValidationError",
     "APIStatusError",
     "APITimeoutError",
+    "AmbiguousMatchError",
     "AplosError",
     "AuthenticationError",
     "ErrorCode",
     "InternalServerError",
+    "MatchError",
+    "NoMatchError",
     "NotFoundError",
     "PermissionDeniedError",
     "RateLimitError",
@@ -61,6 +64,30 @@ class ErrorCode(IntEnum):
 
 class AplosError(Exception):
     """Base class for every exception raised by this library."""
+
+
+class MatchError(AplosError, LookupError):
+    """A lookup by name did not find exactly one record."""
+
+
+class NoMatchError(MatchError):
+    """No record has the given name."""
+
+
+class AmbiguousMatchError(MatchError):
+    """More than one record has the given name."""
+
+    def __init__(self, message: str, *, matches: list[Any] | None = None) -> None:
+        super().__init__(message)
+        self.matches = matches if matches is not None else []
+
+    def __reduce__(self) -> tuple[Any, ...]:
+        # Exception pickling replays ``args`` positionally, which can't carry keyword-only args.
+        return (_rebuild_ambiguous, (str(self), self.matches))
+
+
+def _rebuild_ambiguous(message: str, matches: list[Any]) -> AmbiguousMatchError:
+    return AmbiguousMatchError(message, matches=matches)
 
 
 class APIConnectionError(AplosError):
