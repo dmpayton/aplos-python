@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import datetime as dt
 from decimal import Decimal
-from typing import TYPE_CHECKING, Annotated, Any, Literal, Self, TypeVar
+from typing import TYPE_CHECKING, Annotated, Any, Literal, Self, TypeVar, cast
 
 from pydantic import (
     BaseModel,
@@ -73,8 +73,19 @@ __all__ = [
 ]
 
 
+#: Start of the message of the error raised for unbalanced transaction lines.
+UNBALANCED_MESSAGE = "Transaction lines must balance per fund"
+
+
 def _to_json_number(value: Decimal) -> int | float:
     return int(value) if value == value.to_integral_value() else float(value)
+
+
+def _exact(total: Decimal) -> str:
+    """Format an amount exactly, with at least two decimal places (25 -> 25.00)."""
+    text = format(total.normalize(), "f")
+    whole, _, frac = text.partition(".")
+    return f"{whole}.{frac.ljust(2, '0')}"
 
 
 #: A monetary amount: a ``Decimal`` in Python, a JSON number on the wire. Limited to 15
@@ -396,10 +407,22 @@ class TransactionInput(_Input):
     """A transaction to create or replace. Line amounts must balance (sum to zero) per fund."""
 
     date: dt.date
-    lines: list[LineInput] = Field(min_length=1)
+    lines: list[LineInput] = Field(min_length=2)
     note: str | None = None
     memo: str | None = None
     contact: ContactInput | None = None
+
+    @model_validator(mode="after")
+    def _check_balanced(self) -> Self:
+        totals: dict[int, Decimal] = {}
+        for line in self.lines:
+            fund_id = cast("FundRef", line.fund).id  # validated to a FundRef
+            totals[fund_id] = totals.get(fund_id, Decimal(0)) + line.amount
+        off = [f"fund {fund} is off by {_exact(total)}" for fund, total in totals.items() if total]
+        if off:
+            msg = f"{UNBALANCED_MESSAGE}: {'; '.join(off)}"
+            raise ValueError(msg)
+        return self
 
 
 class Payable(_Response):

@@ -119,6 +119,46 @@ def test_transaction_input_requires_lines() -> None:
         models.TransactionInput(date=dt.date(2015, 6, 1), lines=[])
 
 
+def _txn(*lines: tuple[str, int]) -> models.TransactionInput:
+    return models.TransactionInput(
+        date=dt.date(2015, 6, 1),
+        lines=[
+            models.LineInput(amount=Decimal(amount), account=1000, fund=fund)
+            for amount, fund in lines
+        ],
+    )
+
+
+def test_transaction_input_accepts_balanced_lines() -> None:
+    assert _txn(("10.50", 1), ("-10.50", 1))
+    assert _txn(("10", 1), ("-10", 1), ("5", 2), ("-5", 2))
+
+
+def test_transaction_input_rejects_unbalanced_fund() -> None:
+    with pytest.raises(pydantic.ValidationError, match=r"fund 1 is off by 25.00"):
+        _txn(("100", 1), ("-75", 1))
+
+
+def test_balance_error_reports_the_exact_amount() -> None:
+    # Rounding to cents would call this "off by 0.00".
+    with pytest.raises(pydantic.ValidationError, match=r"fund 1 is off by 0\.001\b"):
+        _txn(("10.005", 1), ("-10.004", 1))
+    with pytest.raises(pydantic.ValidationError, match=r"fund 1 is off by -100\.00\b"):
+        _txn(("-100", 1), ("0", 1))
+    with pytest.raises(pydantic.ValidationError, match=r"fund 1 is off by 0\.5000001\b"):
+        _txn(("1.5000001", 1), ("-1", 1))
+
+
+def test_transaction_input_balances_per_fund_not_overall() -> None:
+    with pytest.raises(pydantic.ValidationError, match=r"fund 1 is off by 5.00; fund 2 is off by"):
+        _txn(("5", 1), ("-5", 2))
+
+
+def test_transaction_input_needs_two_lines() -> None:
+    with pytest.raises(pydantic.ValidationError, match="at least 2"):
+        _txn(("0", 1))
+
+
 def test_contact_input_requires_an_id_or_name() -> None:
     with pytest.raises(pydantic.ValidationError, match="needs an id or a name"):
         models.ContactInput(type="individual", email="someone@example.org")

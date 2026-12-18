@@ -33,7 +33,10 @@ if TYPE_CHECKING:
 FUND = {"id": 1, "name": "General Fund"}
 TRANSACTION_INPUT = {
     "date": "2015-06-01",
-    "lines": [{"amount": 1, "account": {"account_number": 1000}, "fund": {"id": 1}}],
+    "lines": [
+        {"amount": 1, "account": {"account_number": 1000}, "fund": {"id": 1}},
+        {"amount": -1, "account": {"account_number": 4000}, "fund": {"id": 1}},
+    ],
 }
 
 

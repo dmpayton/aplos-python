@@ -260,9 +260,18 @@ TRANSACTION_INPUT = {
     "date": "2015-06-01",
     "note": "My first transaction",
     "contact": {"companyname": "Aplos", "type": "company"},
-    "lines": LINE_INPUTS,
+    "lines": [
+        {"amount": "75", "account": {"account_number": 5000}, "fund": {"id": 1}},
+        {"amount": "-75", "account": {"account_number": 1000}, "fund": {"id": 1}},
+    ],
 }
-TRANSACTION_JSON = {**TRANSACTION_INPUT, "lines": LINE_JSON}
+TRANSACTION_JSON = {
+    **TRANSACTION_INPUT,
+    "lines": [
+        {"amount": 75, "account": {"account_number": 5000}, "fund": {"id": 1}},
+        {"amount": -75, "account": {"account_number": 1000}, "fund": {"id": 1}},
+    ],
+}
 
 
 def test_transactions_list_filters(api: Api, mock_api: respx.MockRouter) -> None:
@@ -340,6 +349,27 @@ def test_invalid_input_fails_before_any_request(api: Api, mock_api: respx.MockRo
 
     with pytest.raises(pydantic.ValidationError):
         api(lambda c: c.transactions.create({"date": "2015-06-01", "lines": [], "typo": 1}))
+
+    assert not route.called
+
+
+def test_unbalanced_transaction_fails_before_any_request(
+    api: Api, mock_api: respx.MockRouter
+) -> None:
+    route = mock_api.post("transactions")
+
+    with pytest.raises(pydantic.ValidationError, match=r"fund 1 is off by 25.00"):
+        api(
+            lambda c: c.transactions.create(
+                {
+                    "date": "2015-06-01",
+                    "lines": [
+                        {"amount": 75, "account": 5000, "fund": 1},
+                        {"amount": -50, "account": 1000, "fund": 1},
+                    ],
+                }
+            )
+        )
 
     assert not route.called
 
