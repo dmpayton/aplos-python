@@ -6,10 +6,11 @@ from itertools import islice
 from typing import TYPE_CHECKING, Any, TypeVar
 
 import anyio
+import httpx
 import pytest
 
 import aplos
-from tests.live.conftest import record_unknown_fields
+from tests.live.conftest import ReadOnlyTransport, record_unknown_fields
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -111,8 +112,14 @@ def test_not_found(live_client: aplos.Aplos) -> None:
 
 
 def test_async_client(live_client: aplos.Aplos) -> None:
+    # The one extra client of the run (and so one extra auth call); it's read-only too.
     async def main() -> list[aplos.models.Fund]:
-        async with aplos.AsyncAplos() as client:
+        async with (
+            httpx.AsyncClient(
+                transport=ReadOnlyTransport(), timeout=httpx.Timeout(30.0, connect=10.0)
+            ) as http,
+            aplos.AsyncAplos(http_client=http) as client,
+        ):
             return [fund async for fund in client.funds.list(page_size=1)][:1]
 
     assert anyio.run(main)
