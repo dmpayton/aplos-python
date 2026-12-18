@@ -39,3 +39,6 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - run: uv build
       - run: uv run --isolated --no-project --with dist/*.whl --with pytest --with respx pytest
+      # The console script and `python -m aplos` must work from the installed wheel.
+      - run: uv run --isolated --no-project --with dist/*.whl aplos --version
+      - run: uv run --isolated --no-project --with dist/*.whl python -m aplos --version
