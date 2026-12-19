@@ -33,5 +33,7 @@ First release.
 - Configuration from `APLOS_CLIENT_ID`, `APLOS_PRIVATE_KEY`, and `APLOS_PRIVATE_KEY_PATH`.
 - A read-only `aplos` command-line tool (`aplos <resource> list|get`), printing JSON.
 - `aplos.testing.FakeAplos`, an in-memory fake of the API for testing code that uses this library.
+- Response models read an empty `{}` for an optional nested account, fund, purpose, or contact
+  (e.g. a contribution without an expense account) as `None`.
 
 [0.1.0]: https://github.com/dmpayton/aplos-python/releases/tag/v0.1.0

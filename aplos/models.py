@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal, Self, TypeVar, cast
 
 from pydantic import (
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     PlainSerializer,
@@ -145,6 +146,17 @@ class ContactSummary(_Response):
     # Undocumented, but present in live responses.
     is_accounting: bool | None = None
     is_dm: bool | None = None
+
+
+def _empty_to_none(value: Any) -> Any:
+    """Aplos sends ``{}`` for an optional nested record that isn't set; treat it as absent."""
+    return None if isinstance(value, dict) and not value else value
+
+
+_OptAccount = Annotated[AccountSummary | None, BeforeValidator(_empty_to_none)]
+_OptFund = Annotated[FundSummary | None, BeforeValidator(_empty_to_none)]
+_OptPurpose = Annotated[PurposeSummary | None, BeforeValidator(_empty_to_none)]
+_OptContact = Annotated[ContactSummary | None, BeforeValidator(_empty_to_none)]
 
 
 class AccountRef(_Input):
@@ -308,8 +320,8 @@ class Purpose(_Response):
     seq: int | None = None
     created: dt.datetime | None = None
     modified: dt.datetime | None = None
-    income_account: AccountSummary | None = None
-    fund: FundSummary | None = None
+    income_account: _OptAccount = None
+    fund: _OptFund = None
 
 
 _RefT = TypeVar("_RefT", bound=BaseModel)
@@ -376,8 +388,8 @@ class Line(_Response):
 
     id: int
     amount: Money
-    account: AccountSummary | None = None
-    fund: FundSummary | None = None
+    account: _OptAccount = None
+    fund: _OptFund = None
     note: str | None = None
 
 
@@ -398,7 +410,7 @@ class Transaction(_Response):
     amount: Money | None = None
     memo: str | None = None
     note: str | None = None
-    contact: ContactSummary | None = None
+    contact: _OptContact = None
     created: dt.datetime | None = None
     modified: dt.datetime | None = None
     #: Undocumented, but present in live responses: the date falls in a closed period.
@@ -441,12 +453,12 @@ class Payable(_Response):
     due_date: dt.date | None = None
     reference_num: str | None = None
     note: str | None = None
-    contact: ContactSummary | None = None
+    contact: _OptContact = None
     created: dt.datetime | None = None
     modified: dt.datetime | None = None
     amount: Money | None = None
     paid: Money | None = None
-    liability_account: AccountSummary | None = None
+    liability_account: _OptAccount = None
     #: Only included by ``get`` and writes; ``None`` in ``list`` results.
     lines: list[Line] | None = None
 
@@ -469,12 +481,12 @@ class Receivable(_Response):
     due_date: dt.date | None = None
     reference_num: str | None = None
     note: str | None = None
-    contact: ContactSummary | None = None
+    contact: _OptContact = None
     created: dt.datetime | None = None
     modified: dt.datetime | None = None
     amount: Money | None = None
     received: Money | None = None
-    asset_account: AccountSummary | None = None
+    asset_account: _OptAccount = None
     #: Only included by ``get`` and writes; ``None`` in ``list`` results.
     lines: list[Line] | None = None
 
@@ -497,8 +509,8 @@ class ContributionLine(_Response):
 
     id: int
     contribution_id: int | None = None
-    contact: ContactSummary | None = None
-    purpose: PurposeSummary | None = None
+    contact: _OptContact = None
+    purpose: _OptPurpose = None
     note: str | None = None
     amount: Money | None = None
     is_ntd: bool | None = None
@@ -529,9 +541,9 @@ class Contribution(_Response):
     created: dt.datetime | None = None
     modified: dt.datetime | None = None
     deposit_transaction_id: int | None = None
-    deposit_account: AccountSummary | None = None
-    expense_account: AccountSummary | None = None
-    expense_contact: ContactSummary | None = None
+    deposit_account: _OptAccount = None
+    expense_account: _OptAccount = None
+    expense_contact: _OptContact = None
     amount: Money | None = None
     expense_amount: Money | None = None
     ntd_amount: Money | None = None
@@ -552,9 +564,9 @@ class IndividualContribution(_Response):
     """A single donor's contribution."""
 
     id: int
-    contact: ContactSummary | None = None
+    contact: _OptContact = None
     date: dt.date | None = None
-    purpose: PurposeSummary | None = None
+    purpose: _OptPurpose = None
     note: str | None = None
     amount: Money | None = None
     is_ntd: bool | None = None

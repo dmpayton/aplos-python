@@ -294,3 +294,37 @@ def test_transaction_live_only_fields_and_unloaded_lines() -> None:
     assert listed.lines is None  # lists don't include lines
     assert "lines" not in listed.model_dump(exclude_none=True)
     assert models.Contact.model_validate({"id": 1}).emails is None
+
+
+def test_empty_object_for_optional_nested_summary_is_none() -> None:
+    contribution = models.Contribution.model_validate(
+        {
+            "id": 1,
+            "expense_account": {},
+            "expense_contact": {},
+            "deposit_account": {"account_number": 1000},
+            "lines": [{"id": 2, "contact": {}, "purpose": {}}],
+        }
+    )
+    assert contribution.expense_account is None
+    assert contribution.expense_contact is None
+    assert contribution.deposit_account == models.AccountSummary(account_number=1000)
+    assert contribution.lines is not None
+    assert contribution.lines[0].contact is None
+    assert contribution.lines[0].purpose is None
+
+
+def test_empty_object_for_fund_and_account_summaries_is_none() -> None:
+    line = models.Line.model_validate({"id": 1, "amount": 5, "account": {}, "fund": {}})
+    assert line.account is None
+    assert line.fund is None
+
+
+def test_non_empty_invalid_summary_still_fails() -> None:
+    with pytest.raises(pydantic.ValidationError):
+        models.Line.model_validate({"id": 1, "amount": 5, "account": {"name": "x"}})
+
+
+def test_input_models_do_not_accept_empty_object_as_none() -> None:
+    with pytest.raises(pydantic.ValidationError):
+        models.LineInput.model_validate({"amount": 5, "account": {}})
