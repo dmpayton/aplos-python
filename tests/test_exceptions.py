@@ -98,3 +98,88 @@ def test_ambiguous_match_error_survives_pickle_and_copy() -> None:
 
 def test_ambiguous_match_error_matches_is_optional() -> None:
     assert aplos.AmbiguousMatchError("x").matches == []
+
+
+NESTED = {
+    "errors": {
+        "account-0": [{"field": "account-0", "code": 4001, "message": "Field is required."}],
+        "fund-0": [
+            {"field": "fund-0", "code": 4000, "message": "Invalid."},
+            {"field": "fund-0", "code": 4002, "message": "Bad format."},
+        ],
+    }
+}
+
+
+def test_nested_field_errors_provide_code_message_and_details() -> None:
+    error = error_from_response(make_response(422, json=NESTED))
+
+    assert isinstance(error, aplos.UnprocessableEntityError)
+    assert error.code == aplos.ErrorCode.REQUIRED_DATA
+    assert error.message == "account-0: Field is required.; fund-0: Invalid.; fund-0: Bad format."
+    assert error.errors == NESTED["errors"]
+
+
+def test_top_level_code_wins_over_nested_errors() -> None:
+    body = {"exception": {"message": "Nope", "code": 3000}, **NESTED}
+    error = error_from_response(make_response(422, json=body))
+
+    assert error.code == aplos.ErrorCode.UNAUTHORIZED
+    assert error.message == "Nope"
+    assert error.errors == NESTED["errors"]
+
+
+def test_nested_code_used_when_exception_has_a_message_but_no_code() -> None:
+    body = {"exception": {"message": "Nope"}, **NESTED}
+    error = error_from_response(make_response(422, json=body))
+
+    assert error.code == aplos.ErrorCode.REQUIRED_DATA
+    assert error.message == "Nope"
+
+
+def test_errors_is_empty_by_default() -> None:
+    assert error_from_response(make_response(404, json={"exception": {"code": 1}})).errors == {}
+
+
+@pytest.mark.parametrize(
+    ("errors", "code", "details"),
+    [
+        ("not a dict", None, {}),
+        (["a"], None, {}),
+        ({"f": "not a list"}, None, {}),
+        ({"f": ["not a dict", 3]}, None, {}),
+        (
+            {"f": [{"code": "4001", "message": "m"}]},
+            None,
+            {"f": [{"code": "4001", "message": "m"}]},
+        ),
+        ({"f": [{"code": True}]}, None, {"f": [{"code": True}]}),
+        ({"f": [{"code": 9999}]}, 9999, {"f": [{"code": 9999}]}),
+        ({"f": [{"code": "x"}, {"code": 4001}]}, 4001, {"f": [{"code": "x"}, {"code": 4001}]}),
+        ({"f": ["junk", {"code": 4002}]}, 4002, {"f": [{"code": 4002}]}),
+    ],
+)
+def test_malformed_nested_errors_are_tolerated(
+    errors: Any, code: int | None, details: dict[str, Any]
+) -> None:
+    error = error_from_response(make_response(422, json={"errors": errors}))
+
+    assert error.code == code
+    assert error.errors == details
+    assert error.message  # never empty: falls back to the reason phrase or the field name
+
+
+def test_nested_error_without_message_names_the_field() -> None:
+    error = error_from_response(make_response(422, json={"errors": {"f": [{"code": 4001}]}}))
+
+    assert error.message == "f"
+
+
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [(404, "f: 404"), (["a", "b"], "f: ['a', 'b']"), (None, "f"), ("", "f")],
+)
+def test_nested_message_of_any_type_is_rendered(message: Any, expected: str) -> None:
+    body = {"errors": {"f": [{"code": 4001, "message": message}]}}
+
+    assert error_from_response(make_response(422, json=body)).message == expected

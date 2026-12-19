@@ -22,6 +22,7 @@ __all__ = [
     "AplosError",
     "AuthenticationError",
     "ErrorCode",
+    "FieldError",
     "InternalServerError",
     "MatchError",
     "NoMatchError",
@@ -35,7 +36,11 @@ __all__ = [
 
 
 class ErrorCode(IntEnum):
-    """Aplos application error codes, returned in the ``exception.code`` response field."""
+    """Aplos application error codes.
+
+    Returned in the ``exception.code`` response field, or for validation errors in
+    ``errors.<field>[].code``.
+    """
 
     # Authorization: 1000-1999
     CLIENT_DISABLED = 1001
@@ -60,6 +65,10 @@ class ErrorCode(IntEnum):
     CLOSED_PERIOD = 4008
     # Service
     SERVICE_ERROR = 5000
+
+
+#: One entry of a validation error's ``errors.<field>`` list: ``field``, ``code``, ``message``.
+FieldError = dict[str, Any]
 
 
 class AplosError(Exception):
@@ -121,6 +130,7 @@ class APIStatusError(AplosError):
         response: httpx.Response,
         body: Any,
         code: ErrorCode | int | None,
+        errors: dict[str, list[FieldError]] | None = None,
     ) -> None:
         super().__init__(message)
         self.message = message
@@ -129,6 +139,8 @@ class APIStatusError(AplosError):
         self.body = body
         #: An :class:`ErrorCode` when the code is documented, otherwise the raw integer.
         self.code = code
+        #: Per-field details of a validation error (``errors.<field>[]`` in the body), else empty.
+        self.errors: dict[str, list[FieldError]] = errors if errors is not None else {}
 
     def __str__(self) -> str:
         suffix = f" (code {int(self.code)})" if self.code is not None else ""
@@ -168,6 +180,33 @@ _STATUS_ERRORS: dict[int, type[APIStatusError]] = {
 }
 
 
+def _to_code(raw: object) -> ErrorCode | int | None:
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        try:
+            return ErrorCode(raw)
+        except ValueError:
+            return raw
+    return None
+
+
+def _field_errors(raw: object) -> dict[str, list[FieldError]]:
+    """Keep the well-formed part of ``errors``: ``{field: [{"code": ..., "message": ...}]}``."""
+    if not isinstance(raw, dict):
+        return {}
+    errors: dict[str, list[FieldError]] = {}
+    for field, items in raw.items():
+        if isinstance(items, list):
+            entries = [item for item in items if isinstance(item, dict)]
+            if entries:
+                errors[str(field)] = entries
+    return errors
+
+
+def _field_message(field: str, entry: FieldError) -> str:
+    text = entry.get("message")
+    return field if text is None or text == "" else f"{field}: {text!s}"
+
+
 def error_from_response(response: httpx.Response) -> APIStatusError:
     """Build the most specific :class:`APIStatusError` for an error response.
 
@@ -176,19 +215,37 @@ def error_from_response(response: httpx.Response) -> APIStatusError:
     """
     message = response.reason_phrase or f"HTTP {response.status_code}"
     code: ErrorCode | int | None = None
+    errors: dict[str, list[FieldError]] = {}
     try:
         body: Any = response.json()
     except ValueError:
         body = response.text or None
 
+    has_message = False
     if isinstance(body, dict) and isinstance(exception := body.get("exception"), dict):
+        has_message = bool(exception.get("message"))
         message = str(exception.get("message") or message)
-        raw_code = exception.get("code")
-        if isinstance(raw_code, int) and not isinstance(raw_code, bool):
-            try:
-                code = ErrorCode(raw_code)
-            except ValueError:
-                code = raw_code
+        code = _to_code(exception.get("code"))
+    if isinstance(body, dict):
+        # Validation errors: {"errors": {"<field>": [{"field", "code", "message"}]}}. Always
+        # exposed; they only fill in the message and code when ``exception`` didn't provide them.
+        errors = _field_errors(body.get("errors"))
+        if errors and not has_message:
+            message = "; ".join(
+                _field_message(field, entry)
+                for field, entries in errors.items()
+                for entry in entries
+            )
+        if code is None:
+            code = next(
+                (
+                    c
+                    for entries in errors.values()
+                    for e in entries
+                    if (c := _to_code(e.get("code"))) is not None
+                ),
+                None,
+            )
 
     if response.status_code in _STATUS_ERRORS:
         error_class = _STATUS_ERRORS[response.status_code]
@@ -196,4 +253,4 @@ def error_from_response(response: httpx.Response) -> APIStatusError:
         error_class = InternalServerError
     else:
         error_class = APIStatusError
-    return error_class(message, response=response, body=body, code=code)
+    return error_class(message, response=response, body=body, code=code, errors=errors)

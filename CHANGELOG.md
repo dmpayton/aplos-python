@@ -35,5 +35,8 @@ First release.
 - `aplos.testing.FakeAplos`, an in-memory fake of the API for testing code that uses this library.
 - Response models read an empty `{}` for an optional nested account, fund, purpose, or contact
   (e.g. a contribution without an expense account) as `None`.
+- Aplos validation errors that nest their details under `errors.<field>[]` take their `code`
+  and message from those entries (a top-level `exception` wins when present), and expose the
+  per-field details as `exc.errors`.
 
 [0.1.0]: https://github.com/dmpayton/aplos-python/releases/tag/v0.1.0
