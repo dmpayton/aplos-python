@@ -37,14 +37,32 @@ What is and isn't faithful
   "aplos.testing does not support filter ..." rather than being ignored and making a test
   pass wrongly.
 * References are checked by default: an account number, fund, purpose, or contact ID the fake
-  doesn't hold is a 422 (code 4000) naming the missing record. Pass ``strict_refs=False`` to
+  doesn't hold is a 422 (code 4001) naming the missing record, in Aplos's validation shape:
+  ``{"errors": {"<field>": [{"field", "code", "message"}]}}`` with no ``exception``, which the
+  client exposes as ``exc.errors``. Verified against Aplos: that shape, and the
+  ``account-<line index>`` field name for an unknown account on a transaction line. Guessed:
+  every other field name (``fund-<n>``, ``purpose-<n>``, ``contact``, ``liability_account``,
+  ``deposit_account``, ``cash_account``, ...) and the message. Pass ``strict_refs=False`` to
   accept unknown references and return summaries without a name. Aplos's own checks are only
   partly known, so this is a convenience that catches typos, not a faithful rule.
-* Not modelled: ``pay``/``receive`` don't create the accounting transaction Aplos would, the
-  ``aplos-account-id`` header is ignored, there's no rate limiting, and a created record's
-  ``modified`` time is the current time. Also not modelled: disabled accounts, account-type
-  checks (error 4007), closed periods (4008), paying or receiving the same record twice, and
-  payables or receivables with negative totals.
+* Paying an already paid payable, or receiving an already received receivable, is a 405 with code
+  3001, as in Aplos. So is deleting a paid payable or a received receivable. Real Aplos allows
+  that delete once the payment transaction is deleted, but the fake never creates that
+  transaction, so it always refuses.
+* Every create, update, ``pay`` and ``receive`` response carries ``"message": "posted: <id>"``.
+* Not modelled:
+
+  - ``pay``/``receive`` don't create the accounting transaction Aplos would, and creating a
+    contribution doesn't create its deposit transaction. Deleting a contribution in real Aplos
+    also deletes that deposit transaction; the fake has nothing to delete.
+  - The ``aplos-account-id`` header is ignored, there's no rate limiting, and a created record's
+    ``modified`` time is the current time.
+  - Disabled accounts, account-type checks (error 4007), closed periods (4008), and payables or
+    receivables with negative totals.
+  - A zero-amount payable or receivable counts as unpaid even after ``pay``/``receive``, so it
+    can be paid again and deleted. Aplos's behavior there is unknown.
+  - DELETE responses carry no ``message``, but that isn't verified against Aplos; they may
+    carry one.
 * A guess, not documented Aplos behavior: a write whose contact has no ID reuses an existing
   contact with the same name, and otherwise creates one.
 * Defaults you may trip over: ``page_size`` defaults to 50; ``GET`` accepts ``allTags`` but
@@ -136,12 +154,14 @@ class _ApiError(Exception):
         message: str,
         code: int | None = None,
         data: dict[str, Any] | None = None,
+        errors: dict[str, list[dict[str, Any]]] | None = None,
     ) -> None:
         super().__init__(message)
         self.status = status
         self.message = message
         self.code = code
         self.data = data
+        self.errors = errors
 
 
 def _envelope(
@@ -149,8 +169,11 @@ def _envelope(
     *,
     meta: Mapping[str, Any] | None = None,
     links: Mapping[str, Any] | None = None,
+    message: str | None = None,
 ) -> dict[str, Any]:
     body: dict[str, Any] = {"version": _VERSION, "status": 200}
+    if message is not None:
+        body["message"] = message
     if meta is not None:
         body["meta"] = dict(meta)
     if links is not None:
@@ -160,6 +183,8 @@ def _envelope(
 
 
 def _error_body(error: _ApiError) -> dict[str, Any]:
+    if error.errors is not None:  # a validation error has ``errors`` and no ``exception``
+        return {"version": _VERSION, "status": error.status, "errors": error.errors}
     exception: dict[str, Any] = {"message": error.message}
     if error.code is not None:
         exception["code"] = error.code
@@ -367,7 +392,7 @@ def _build_transaction(
         amount=_total(line.amount for line in lines if line.amount > 0),
         memo=inp.memo,
         note=inp.note,
-        contact=fake._contact(inp.contact),
+        contact=fake._contact(inp.contact, "contact"),
         created=existing.created if existing else now,
         modified=now,
         in_closed_period=False,
@@ -386,12 +411,14 @@ def _build_payable(
         due_date=inp.due_date,
         reference_num=inp.reference_num,
         note=inp.note,
-        contact=fake._contact(inp.contact),
+        contact=fake._contact(inp.contact, "contact"),
         created=existing.created if existing else now,
         modified=now,
         amount=_total(line.amount for line in lines),
         paid=existing.paid if existing else Decimal(0),
-        liability_account=fake._account_summary(to_account_ref(inp.liability_account)),
+        liability_account=fake._account_summary(
+            to_account_ref(inp.liability_account), "liability_account"
+        ),
         lines=lines,
     )
 
@@ -407,12 +434,12 @@ def _build_receivable(
         due_date=inp.due_date,
         reference_num=inp.reference_num,
         note=inp.note,
-        contact=fake._contact(inp.contact),
+        contact=fake._contact(inp.contact, "contact"),
         created=existing.created if existing else now,
         modified=now,
         amount=_total(line.amount for line in lines),
         received=existing.received if existing else Decimal(0),
-        asset_account=fake._account_summary(to_account_ref(inp.asset_account)),
+        asset_account=fake._account_summary(to_account_ref(inp.asset_account), "asset_account"),
         lines=lines,
     )
 
@@ -424,15 +451,15 @@ def _build_contribution(
         ContributionLine(
             id=fake._next_line_id(),
             contribution_id=record_id,
-            contact=fake._contact(line.contact),
-            purpose=fake._purpose_summary(to_purpose_ref(line.purpose).id),
+            contact=fake._contact(line.contact, f"contact-{index}"),
+            purpose=fake._purpose_summary(to_purpose_ref(line.purpose).id, f"purpose-{index}"),
             note=line.note,
             amount=line.amount,
             is_ntd=line.is_ntd,
             ntd_amount=line.ntd_amount,
             expense_amount=line.expense_amount,
         )
-        for line in inp.lines
+        for index, line in enumerate(inp.lines)
     ]
     now = fake._now()
     return Contribution(
@@ -444,13 +471,15 @@ def _build_contribution(
         lines=lines,
         created=existing.created if existing else now,
         modified=now,
-        deposit_account=fake._account_summary(to_account_ref(inp.deposit_account)),
+        deposit_account=fake._account_summary(
+            to_account_ref(inp.deposit_account), "deposit_account"
+        ),
         expense_account=(
-            fake._account_summary(to_account_ref(inp.expense_account))
+            fake._account_summary(to_account_ref(inp.expense_account), "expense_account")
             if inp.expense_account is not None
             else None
         ),
-        expense_contact=fake._contact(inp.expense_contact),
+        expense_contact=fake._contact(inp.expense_contact, "expense_contact"),
         amount=_total(line.amount for line in inp.lines),
         expense_amount=_total(line.expense_amount or Decimal(0) for line in inp.lines),
         ntd_amount=_total(line.ntd_amount or Decimal(0) for line in inp.lines),
@@ -466,9 +495,9 @@ def _build_individual_contribution(
     now = fake._now()
     return IndividualContribution(
         id=record_id,
-        contact=fake._contact(inp.contact),
+        contact=fake._contact(inp.contact, "contact"),
         date=inp.date,
-        purpose=fake._purpose_summary(to_purpose_ref(inp.purpose).id),
+        purpose=fake._purpose_summary(to_purpose_ref(inp.purpose).id, "purpose"),
         note=inp.note,
         amount=inp.amount,
         is_ntd=inp.is_ntd,
@@ -482,7 +511,7 @@ def _build_individual_contribution(
 def _build_purpose(
     fake: FakeAplos, inp: PurposeInput, record_id: int, existing: Purpose | None
 ) -> Purpose:
-    fund = fake._fund_summary(to_fund_ref(inp.fund).id)
+    fund = fake._fund_summary(to_fund_ref(inp.fund).id, "fund")
     now = fake._now()
     return Purpose(
         id=record_id,
@@ -492,7 +521,7 @@ def _build_purpose(
         seq=existing.seq if existing else record_id,
         created=existing.created if existing else now,
         modified=now,
-        income_account=fake._account_summary(to_account_ref(inp.income_account)),
+        income_account=fake._account_summary(to_account_ref(inp.income_account), "income_account"),
         fund=fund,
     )
 
@@ -799,48 +828,47 @@ class FakeAplos:
         self._high_water[name] = highest + 1
         return highest + 1
 
-    def _unknown(self, what: str) -> _ApiError:
-        return _ApiError(
-            422,
-            f"aplos.testing: no {what} (seed it with fake.add(...))",
-            ErrorCode.INVALID_DATA,
-        )
+    def _unknown(self, field: str, what: str) -> _ApiError:
+        """A 422 in Aplos's validation shape, keyed by the request field that failed."""
+        message = f"aplos.testing: no {what} (seed it with fake.add(...))"
+        entry = {"field": field, "code": ErrorCode.REQUIRED_DATA, "message": message}
+        return _ApiError(422, message, errors={field: [entry]})
 
-    def _account_summary(self, ref: AccountRef) -> AccountSummary:
+    def _account_summary(self, ref: AccountRef, field: str) -> AccountSummary:
         account = self._stores["accounts"].get(ref.account_number)
         if account is None and self.strict_refs:
-            raise self._unknown(f"account with number {ref.account_number}")
+            raise self._unknown(field, f"account with number {ref.account_number}")
         return AccountSummary(
             account_number=ref.account_number, name=account.name if account else None
         )
 
-    def _fund_summary(self, fund_id: int) -> FundSummary:
+    def _fund_summary(self, fund_id: int, field: str) -> FundSummary:
         fund = self._stores["funds"].get(fund_id)
         if fund is None and self.strict_refs:
-            raise self._unknown(f"fund with id {fund_id}")
+            raise self._unknown(field, f"fund with id {fund_id}")
         return FundSummary(id=fund_id, name=fund.name if fund else None)
 
-    def _purpose_summary(self, purpose_id: int) -> PurposeSummary:
+    def _purpose_summary(self, purpose_id: int, field: str) -> PurposeSummary:
         purpose = self._stores["purposes"].get(purpose_id)
         if purpose is None and self.strict_refs:
-            raise self._unknown(f"purpose with id {purpose_id}")
+            raise self._unknown(field, f"purpose with id {purpose_id}")
         return PurposeSummary(id=purpose_id, name=purpose.name if purpose else None)
 
     def _lines(self, inputs: list[LineInput]) -> list[Line]:
         lines = []
-        for line in inputs:
+        for index, line in enumerate(inputs):
             lines.append(
                 Line(
                     id=self._next_line_id(),
                     amount=line.amount,
-                    account=self._account_summary(to_account_ref(line.account)),
-                    fund=self._fund_summary(to_fund_ref(line.fund).id),
+                    account=self._account_summary(to_account_ref(line.account), f"account-{index}"),
+                    fund=self._fund_summary(to_fund_ref(line.fund).id, f"fund-{index}"),
                     note=line.note,
                 )
             )
         return lines
 
-    def _contact(self, contact: ContactInput | None) -> ContactSummary | None:
+    def _contact(self, contact: ContactInput | None, field: str) -> ContactSummary | None:
         """Resolve a request's contact: by ID, else by name, else create it, as Aplos does."""
         if contact is None:
             return None
@@ -849,7 +877,7 @@ class FakeAplos:
             found = store.get(contact.id)
             if found is None:
                 if self.strict_refs:
-                    raise self._unknown(f"contact with id {contact.id}")
+                    raise self._unknown(field, f"contact with id {contact.id}")
                 return ContactSummary(id=contact.id)
             return _summary(found)
         first, last, company = _split_name(contact)
@@ -1047,11 +1075,14 @@ class FakeAplos:
             return self._missing(spec, record_id)
         return self._one(spec, record, f"/api/v1/{spec.name}/{record_id}")
 
-    def _one(self, spec: _Spec, record: BaseModel, link: str) -> dict[str, Any]:
+    def _one(
+        self, spec: _Spec, record: BaseModel, link: str, *, posted: bool = False
+    ) -> dict[str, Any]:
         return _envelope(
             {spec.key: self._dump(spec, record, detail=True)},
             meta={"resource_count": 1},
             links={"self": link},
+            message=f"posted: {record.id}" if posted else None,  # type: ignore[attr-defined]
         )
 
     def _body(self, spec: _Spec, request: httpx.Request) -> Any:
@@ -1102,7 +1133,7 @@ class FakeAplos:
             record_id = self._next_id(spec.name)
             record = spec.build(self, inp, record_id, None)
         self._stores[spec.name][record_id] = record
-        return self._one(spec, record, f"/api/v1/{spec.name}/{record_id}")
+        return self._one(spec, record, f"/api/v1/{spec.name}/{record_id}", posted=True)
 
     def _update(self, spec: _Spec, record_id: int, request: httpx.Request) -> dict[str, Any]:
         self._writable(spec, request)
@@ -1114,13 +1145,20 @@ class FakeAplos:
         with self._rollback_on_rejection():
             record = spec.build(self, inp, record_id, existing)
         self._stores[spec.name][record_id] = record
-        return self._one(spec, record, f"/api/v1/{spec.name}/{record_id}")
+        return self._one(spec, record, f"/api/v1/{spec.name}/{record_id}", posted=True)
 
     def _delete(self, spec: _Spec, record_id: int) -> dict[str, Any]:
         if spec.build is None:
             raise _ApiError(405, f"DELETE {spec.name} is not available.", ErrorCode.NOT_AVAILABLE)
         if record_id not in self._stores[spec.name]:
             return self._missing(spec, record_id, write=True)
+        for (name, _), (_, attribute) in _ACTIONS.items():
+            if name == spec.name and getattr(self._stores[name][record_id], attribute):
+                # Real Aplos allows this once the payment transaction is deleted; the fake never
+                # creates that transaction, so it always refuses.
+                raise _ApiError(
+                    405, f"DELETE {spec.name} is not available.", ErrorCode.NOT_AVAILABLE
+                )
         del self._stores[spec.name][record_id]
         return _envelope()
 
@@ -1131,11 +1169,15 @@ class FakeAplos:
         if record is None:
             return self._missing(spec, record_id, write=True)
         body_model, attribute = _ACTIONS[spec.name, action]
+        if getattr(record, attribute):
+            raise _ApiError(405, f"{action} {spec.name} is not available.", ErrorCode.NOT_AVAILABLE)
         try:
             body = body_model.model_validate(json.loads(request.content))
         except ValueError as exc:  # includes pydantic.ValidationError and bad JSON
             raise _ApiError(422, str(exc), ErrorCode.INVALID_DATA) from exc
-        self._account_summary(body.cash_account)  # rejects an unknown account in strict mode
+        self._account_summary(
+            body.cash_account, "cash_account"
+        )  # rejects an unknown account in strict mode
         updated = record.model_copy(update={attribute: record.amount, "modified": self._now()})
         self._stores[spec.name][record_id] = updated
-        return self._one(spec, updated, f"/api/v1/{spec.name}/{record_id}")
+        return self._one(spec, updated, f"/api/v1/{spec.name}/{record_id}", posted=True)

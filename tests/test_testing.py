@@ -484,6 +484,53 @@ def bill_input(model: type[Any], account_field: str, **extra: Any) -> Any:
     )
 
 
+def assert_not_available(api: Api, call: Callable[[Any], object]) -> None:
+    with pytest.raises(aplos.APIStatusError) as excinfo:
+        api(call)
+    assert excinfo.value.status_code == 405
+    assert excinfo.value.code == aplos.ErrorCode.NOT_AVAILABLE
+
+
+def test_paying_or_receiving_twice_is_not_available(fake: FakeAplos, api: Api) -> None:
+    fake.add(models.Account(account_number=2000, name="Accounts"))
+    payable = api(lambda c: c.payables.create(bill_input(models.PayableInput, "liability_account")))
+    pay = lambda c: c.payables.pay(  # noqa: E731
+        payable.id, paid_date=dt.date(2025, 2, 5), cash_account=1000
+    )
+    api(pay)
+    assert_not_available(api, pay)
+    receivable = api(
+        lambda c: c.receivables.create(bill_input(models.ReceivableInput, "asset_account"))
+    )
+    receive = lambda c: c.receivables.receive(  # noqa: E731
+        receivable.id, received_date=dt.date(2025, 2, 5), cash_account=1000
+    )
+    api(receive)
+    assert_not_available(api, receive)
+    # The refused second payment changed nothing.
+    assert fake.get(models.Payable, payable.id).paid == Decimal(40)
+
+
+def test_write_responses_carry_a_posted_message(fake: FakeAplos) -> None:
+    fake.add(models.Account(account_number=2000, name="Accounts"))
+    inp = bill_input(models.PayableInput, "liability_account").model_dump(mode="json")
+    created = raw(fake, "POST", "payables", json=inp).json()
+    assert created["message"] == f"posted: {created['data']['payable']['id']}"
+    record_id = created["data"]["payable"]["id"]
+    assert raw(fake, "PUT", f"payables/{record_id}", json=inp).json()["message"] == (
+        f"posted: {record_id}"
+    )
+    pay = {"paid_date": "2025-02-05", "cash_account": {"account_number": 1000}}
+    assert raw(fake, "PUT", f"payables/{record_id}/pay", json=pay).json()["message"] == (
+        f"posted: {record_id}"
+    )
+    # Reads and deletes have no message.
+    assert "message" not in raw(fake, "GET", f"payables/{record_id}").json()
+    assert "message" not in raw(fake, "GET", "payables").json()
+    other = raw(fake, "POST", "payables", json=inp).json()["data"]["payable"]["id"]
+    assert "message" not in raw(fake, "DELETE", f"payables/{other}").json()
+
+
 def test_payable_lifecycle(fake: FakeAplos, api: Api) -> None:
     fake.add(models.Account(account_number=2000, name="Accounts Payable"))
     inp = bill_input(models.PayableInput, "liability_account", reference_num="INV-1", note="Bill")
@@ -502,8 +549,11 @@ def test_payable_lifecycle(fake: FakeAplos, api: Api) -> None:
     assert (updated.paid, updated.created) == (Decimal(40), created.created)
 
     assert api(lambda c: c.payables.list())[0].lines is None
-    api(lambda c: c.payables.delete(created.id))
-    assert fake.all(models.Payable) == []
+    # A paid payable can't be deleted (real Aplos needs the payment transaction deleted first).
+    assert_not_available(api, lambda c: c.payables.delete(created.id))
+    unpaid = api(lambda c: c.payables.create(inp))
+    api(lambda c: c.payables.delete(unpaid.id))
+    assert [p.id for p in fake.all(models.Payable)] == [created.id]
 
 
 def test_receivable_lifecycle(fake: FakeAplos, api: Api) -> None:
@@ -519,8 +569,10 @@ def test_receivable_lifecycle(fake: FakeAplos, api: Api) -> None:
     assert received.received == Decimal(40)
     assert api(lambda c: c.receivables.get(created.id)).received == Decimal(40)
     assert api(lambda c: c.receivables.update(created.id, inp)).received == Decimal(40)
-    api(lambda c: c.receivables.delete(created.id))
-    assert fake.all(models.Receivable) == []
+    assert_not_available(api, lambda c: c.receivables.delete(created.id))
+    unreceived = api(lambda c: c.receivables.create(inp))
+    api(lambda c: c.receivables.delete(unreceived.id))
+    assert [r.id for r in fake.all(models.Receivable)] == [created.id]
 
 
 def test_bill_filters(fake: FakeAplos, api: Api) -> None:
@@ -901,12 +953,19 @@ def test_add_errors(fake: FakeAplos) -> None:
 # --- strict_refs ---------------------------------------------------------------------------
 
 
-def _assert_rejected(call: Callable[[Any], Any], api: Api, needle: str) -> None:
+def _assert_rejected(call: Callable[[Any], Any], api: Api, field: str, needle: str) -> None:
     with pytest.raises(aplos.UnprocessableEntityError) as info:
         api(call)
-    assert info.value.code == aplos.ErrorCode.INVALID_DATA
-    assert needle in info.value.message
-    assert "seed it with fake.add(" in info.value.message
+    error = info.value
+    assert error.code == aplos.ErrorCode.REQUIRED_DATA
+    assert needle in error.message
+    assert "seed it with fake.add(" in error.message
+    assert "exception" not in error.body  # Aplos's validation shape has only ``errors``
+    assert list(error.errors) == [field]
+    [entry] = error.errors[field]
+    assert entry["field"] == field
+    assert entry["code"] == 4001
+    assert needle in entry["message"]
 
 
 def test_strict_refs_reject_unknown_references(fake: FakeAplos, api: Api) -> None:
@@ -918,10 +977,13 @@ def test_strict_refs_reject_unknown_references(fake: FakeAplos, api: Api) -> Non
             models.LineInput(amount=Decimal(-5), account=1000, fund=777),
         ],
     )
-    _assert_rejected(lambda c: c.transactions.create(unknown_fund), api, "no fund with id 777")
+    _assert_rejected(
+        lambda c: c.transactions.create(unknown_fund), api, "fund-0", "no fund with id 777"
+    )
     _assert_rejected(
         lambda c: c.transactions.create(transaction_input(contact={"id": 77})),
         api,
+        "contact",
         "no contact with id 77",
     )
     unknown_account = models.TransactionInput(
@@ -932,18 +994,25 @@ def test_strict_refs_reject_unknown_references(fake: FakeAplos, api: Api) -> Non
         ],
     )
     _assert_rejected(
-        lambda c: c.transactions.create(unknown_account), api, "no account with number 8888"
+        lambda c: c.transactions.create(unknown_account),
+        api,
+        "account-0",
+        "no account with number 8888",
     )
     _assert_rejected(
         lambda c: c.purposes.create(models.PurposeInput(name="X", income_account=4000, fund=777)),
         api,
+        "fund",
         "no fund with id 777",
     )
     bad_purpose = models.IndividualContributionInput(
         contact={"id": 2}, date=dt.date(2025, 5, 1), purpose=99, amount=Decimal(1)
     )
     _assert_rejected(
-        lambda c: c.individual_contributions.create(bad_purpose), api, "no purpose with id 99"
+        lambda c: c.individual_contributions.create(bad_purpose),
+        api,
+        "purpose",
+        "no purpose with id 99",
     )
     assert fake.all(models.Transaction) == []
     assert fake.all(models.Purpose)[-1].id == 2  # nothing was stored
@@ -958,7 +1027,12 @@ def test_rejected_write_leaves_no_contact_or_id_behind(fake: FakeAplos, api: Api
         contact={"companyname": "Vendor"},
         lines=[models.LineInput(amount=Decimal(40), account=5000, fund=1)],
     )
-    _assert_rejected(lambda c: c.payables.create(bad_bill), api, "no account with number 9999")
+    _assert_rejected(
+        lambda c: c.payables.create(bad_bill),
+        api,
+        "liability_account",
+        "no account with number 9999",
+    )
     bad_gift = models.IndividualContributionInput(
         contact={"firstname": "New", "lastname": "Donor"},
         date=dt.date(2025, 5, 1),
@@ -966,7 +1040,10 @@ def test_rejected_write_leaves_no_contact_or_id_behind(fake: FakeAplos, api: Api
         amount=Decimal(1),
     )
     _assert_rejected(
-        lambda c: c.individual_contributions.create(bad_gift), api, "no purpose with id 99"
+        lambda c: c.individual_contributions.create(bad_gift),
+        api,
+        "purpose",
+        "no purpose with id 99",
     )
     assert fake.all(models.Contact) == contacts_before
 
@@ -993,7 +1070,12 @@ def test_rejected_update_leaves_no_contact_behind(fake: FakeAplos, api: Api) -> 
         contact={"companyname": "Other"},
         lines=[models.LineInput(amount=Decimal(40), account=5000, fund=1)],
     )
-    _assert_rejected(lambda c: c.payables.update(created.id, bad), api, "no account with number")
+    _assert_rejected(
+        lambda c: c.payables.update(created.id, bad),
+        api,
+        "liability_account",
+        "no account with number",
+    )
     assert fake.all(models.Contact) == contacts_before
 
 
@@ -1003,11 +1085,13 @@ def test_pay_and_receive_reject_an_unknown_cash_account(fake: FakeAplos, api: Ap
     _assert_rejected(
         lambda c: c.payables.pay(1, paid_date=dt.date(2025, 2, 5), cash_account=9999),
         api,
+        "cash_account",
         "no account with number 9999",
     )
     _assert_rejected(
         lambda c: c.receivables.receive(1, received_date=dt.date(2025, 2, 5), cash_account=9999),
         api,
+        "cash_account",
         "no account with number 9999",
     )
     assert fake.get(models.Payable, 1).paid in (None, Decimal(0))

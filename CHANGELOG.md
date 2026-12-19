@@ -38,5 +38,7 @@ First release.
 - Aplos validation errors that nest their details under `errors.<field>[]` take their `code`
   and message from those entries (a top-level `exception` wins when present), and expose the
   per-field details as `exc.errors`.
+- `FakeAplos` refuses a second `pay`/`receive` and deleting a paid payable or received receivable
+  (405, code 3001), and adds `"message": "posted: <id>"` to write responses, as Aplos does.
 
 [0.1.0]: https://github.com/dmpayton/aplos-python/releases/tag/v0.1.0

@@ -23,6 +23,14 @@ API quirks the code relies on:
 - `links.next` paths omit `/hermes`, so pagination increments `page_num` rather than following them.
 - Accounts, contacts, and funds writes are documented as "NOT AVAILABLE" (405); don't add them.
 - An unauthorized partner verify is an HTTP 422 that still carries the result.
+- Verified live on a trial account, 2026-12-18:
+  - A second `pay`/`receive`, and deleting a paid payable or received receivable, are 405 with
+    code 3001 (`NOT_AVAILABLE`). The delete succeeds once the payment transaction is deleted.
+  - Deleting a contribution also deletes its deposit transaction.
+  - 422 validation errors nest codes under `errors.<field>[]` (`{"field", "code", "message"}`)
+    with no top-level `exception`; the client reads the first code and exposes them as `exc.errors`.
+  - Optional nested summaries may come back as `{}` (e.g. a contribution's `expense_account`);
+    response models read that as `None`.
 
 ## Layout
 
