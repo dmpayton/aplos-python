@@ -71,6 +71,16 @@ API quirks the code relies on:
 
 - Live, read-only tests against the real API: `APLOS_CLIENT_ID=... APLOS_PRIVATE_KEY_PATH=~/.config/aplos/aplos.key
   uv run pytest -m live`. They're deselected by default, and report undocumented response fields.
+- Live write tests (`tests/live_write/`) run against a separate free-trial Aplos account, never the
+  real books: `APLOS_LIVE_WRITE=1 APLOS_TRIAL_CLIENT_ID=...
+  APLOS_TRIAL_PRIVATE_KEY_PATH=~/.config/aplos/trial.key uv run pytest -m live_write` (without
+  `APLOS_LIVE_WRITE=1` they skip). They use only the `APLOS_TRIAL_*` variables as credentials,
+  refuse to run unless the account has a fund named exactly `aplos-python sandbox`, tag every record
+  they create with `aplos-python live_write <run id>`, delete it afterwards, and sweep leftovers at
+  the start and end of a run (anything that can't be deleted fails the run).
+  Deselected by default, and `-m live` never selects them. They report the API behavior they
+  observe and compare write responses with `FakeAplos`. Each run costs two auth calls, so don't
+  run them in a loop.
 
 - `uv run pytest --cov`, `uv run ruff check`, `uv run ruff format`, `uv run mypy` must all pass.
 - Tests never hit the network; mock HTTP with respx.

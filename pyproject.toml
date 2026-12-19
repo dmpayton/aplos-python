@@ -97,8 +97,11 @@ files = ["aplos", "tests"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = ["-ra", "--strict-markers", "--strict-config", "--import-mode=importlib", "-m", "not live"]
-markers = ["live: hits the real Aplos API; opt in with `pytest -m live` (see tests/live/)"]
+addopts = ["-ra", "--strict-markers", "--strict-config", "--import-mode=importlib", "-m", "not live and not live_write"]
+markers = [
+    "live: hits the real Aplos API, read-only; opt in with `pytest -m live` (see tests/live/)",
+    "live_write: WRITES to an Aplos trial account; opt in with `APLOS_LIVE_WRITE=1 pytest -m live_write` (see tests/live_write/)",
+]
 filterwarnings = ["error"]
 xfail_strict = true
 

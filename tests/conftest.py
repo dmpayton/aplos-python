@@ -56,6 +56,11 @@ def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
         "APLOS_PRIVATE_KEY",
         "APLOS_PRIVATE_KEY_PATH",
         "APLOS_BASE_URL",
+        # The live write suite's own variables. Its session-scoped ``sandbox`` fixture reads
+        # them before this function-scoped fixture runs; unit tests must not see them.
+        "APLOS_TRIAL_CLIENT_ID",
+        "APLOS_TRIAL_PRIVATE_KEY_PATH",
+        "APLOS_LIVE_WRITE",
     ):
         monkeypatch.delenv(name, raising=False)
 

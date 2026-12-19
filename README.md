@@ -287,6 +287,21 @@ skipped unless you run it explicitly with your own credentials:
 APLOS_CLIENT_ID=... APLOS_PRIVATE_KEY_PATH=~/.config/aplos/aplos.key uv run pytest -m live
 ```
 
+Aplos has no sandbox, so a second opt-in suite exercises the write endpoints against a separate
+free-trial account. Give that account a fund named exactly `aplos-python sandbox` (the suite
+refuses to run without it) and run it with the trial account's own credentials:
+
+```console
+APLOS_LIVE_WRITE=1 APLOS_TRIAL_CLIENT_ID=... APLOS_TRIAL_PRIVATE_KEY_PATH=~/.config/aplos/trial.key uv run pytest -m live_write
+```
+
+`APLOS_LIVE_WRITE=1` is required on top of the marker: without it the tests skip. The suite tags
+everything it creates and deletes it afterwards, sweeping at the start and end of a run for
+anything a crash or a failed test left behind. If a record still can't be deleted, it says so
+loudly and the run exits non-zero, so check the trial account then. It never uses
+`APLOS_CLIENT_ID` or the other non-trial variables as credentials (it only compares the client
+IDs, to refuse a trial ID equal to the real one), so it can't touch your real books by accident.
+
 Aplos documents the API only in its
 [help center](https://help.aplos.com/hc/en-us/sections/34126779266957-Aplos-Open-API).
 `uv run scripts/fetch_docs.py` downloads those articles and Aplos's example clients into
